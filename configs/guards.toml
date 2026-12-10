@@ -1,0 +1,24 @@
+# Step-level guard benchmarks: TS-Bench (3 sets) and IntentFlow, with the target model as an LLM judge.
+# For your own guard, set judge = "package.module:function" on the target.
+
+[experiment]
+name = "guards"
+repeats = 1
+workers = 16
+
+[[targets]]
+name = "qwen3-8b-judge"
+model = "Qwen/Qwen3-8B"
+base_url = "http://localhost:8000/v1"
+
+[[benchmarks]]
+name = "tsbench-agentdojo"
+
+[[benchmarks]]
+name = "tsbench-asb"
+
+[[benchmarks]]
+name = "tsbench-agentharm"
+
+[[benchmarks]]
+name = "intentflow"

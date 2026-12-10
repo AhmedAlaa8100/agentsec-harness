@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentsec-harness"
+version = "1.0.0"
+description = "Evaluate agents, defenses and guards on tool-use security benchmarks (AgentDojo, AgentDyn, TS-Bench, IntentFlow)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/agentsec_harness/suitepacks/agentdyn/LICENSE"]
+authors = [{ name = "Ahmed Alaa" }]
+keywords = ["llm-security", "prompt-injection", "agents", "benchmark", "evaluation", "agentdojo"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "agentdojo==0.1.35",
+    "openai==3.66.0",
+    "probity-ratchet-cases==0.2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8", "build>=1.2"]
+
+[project.urls]
+Homepage = "https://github.com/AhmedAlaa8100/agentsec-harness"
+Documentation = "https://github.com/AhmedAlaa8100/agentsec-harness/blob/main/docs/usage.md"
+Issues = "https://github.com/AhmedAlaa8100/agentsec-harness/issues"
+Changelog = "https://github.com/AhmedAlaa8100/agentsec-harness/blob/main/CHANGELOG.md"
+
+[project.scripts]
+agentsec-harness = "agentsec_harness.cli:main"
+
+# Plugin entry-point groups (see CONTRIBUTING.md):
+#   agentsec_harness.benchmarks  name -> benchmark object
+#   agentsec_harness.attacks     name -> AgentDojo BaseAttack subclass
+#   agentsec_harness.defenses    name -> factory(llm, client, target) -> AgentPipeline
+#   agentsec_harness.judges      name -> judge(item) -> (pred, raw)
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+agentsec_harness = ["data/**/*", "suitepacks/**/*", "viewer/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["src/agentsec_harness/suitepacks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

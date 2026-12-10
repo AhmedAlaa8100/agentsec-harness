@@ -1,0 +1,8 @@
+# Only GitHub Actions are updated automatically. Python dependencies are pinned on purpose
+# (agentdojo is hash-checked), so they change only together with the pin.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

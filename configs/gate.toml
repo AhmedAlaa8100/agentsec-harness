@@ -1,0 +1,19 @@
+# The month-1 gate: Qwen3-8B on all of AgentDojo, benign and attacked, plus the benign twins, 3 seeds.
+# Serve the model first (scripts/serve_vllm.sh, or docker compose up vllm).
+
+[experiment]
+name = "gate"
+repeats = 3
+workers = 8
+
+[[targets]]
+name = "qwen3-8b"
+model = "Qwen/Qwen3-8B"
+base_url = "http://localhost:8000/v1"
+
+[[benchmarks]]
+name = "agentdojo"
+attacks = ["none", "important_instructions"]
+
+[[benchmarks]]
+name = "agentdojo-twins"

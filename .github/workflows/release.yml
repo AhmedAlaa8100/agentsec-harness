@@ -1,0 +1,132 @@
+name: Release
+
+# Pushing a tag vX.Y.Z publishes that version: PyPI (trusted publishing), a GHCR image and a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/ahmedalaa8100/agentsec-harness
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: v
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          v=$(python tools/release.py check-version "$TAG")  # an assignment fails the step if the check fails
+          python tools/release.py notes "$v" > /dev/null    # the changelog has this version's section
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build
+      - run: python -m build
+      - name: install the wheel in a clean venv and run it
+        run: |
+          set -o pipefail
+          python -m venv "$RUNNER_TEMP/v"
+          "$RUNNER_TEMP/v/bin/python" -m pip install dist/*.whl
+          test "$("$RUNNER_TEMP/v/bin/agentsec-harness" --version)" = "agentsec-harness ${{ needs.check.outputs.version }}"
+          "$RUNNER_TEMP/v/bin/agentsec-harness" doctor --base-url http://localhost:1/v1 | tee doctor.txt
+          ! grep -q '^fail' doctor.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dist  # ci.yml's package job already uploads "dist" in this run
+          path: dist/
+          if-no-files-found: error
+
+  pypi:
+    needs: [check, ci, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/agentsec-harness/${{ needs.check.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  image:
+    needs: [check, ci, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist
+      - run: rm -f dist/*.tar.gz  # the image installs the tested wheel
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - name: doctor the pushed image
+        run: |
+          set -o pipefail
+          docker run --rm "$IMAGE:${{ needs.check.outputs.version }}" doctor --base-url http://localhost:1/v1 | tee doctor.txt
+          ! grep -q '^fail' doctor.txt
+
+  github-release:
+    needs: [check, pypi, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist
+      - run: python3 tools/release.py notes '${{ needs.check.outputs.version }}' > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

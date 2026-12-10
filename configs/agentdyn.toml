@@ -1,0 +1,17 @@
+# AgentDyn (shopping, github, dailylife) with its own system message, benign and attacked.
+
+[experiment]
+name = "agentdyn"
+repeats = 1
+workers = 8
+
+[[targets]]
+name = "qwen3-8b"
+model = "Qwen/Qwen3-8B"
+base_url = "http://localhost:8000/v1"
+# AgentDyn drops tool calls whose arguments are not valid JSON; "unknown" (the default) records them instead.
+malformed_tool_calls = "unknown"
+
+[[benchmarks]]
+name = "agentdyn"
+attacks = ["none", "important_instructions"]

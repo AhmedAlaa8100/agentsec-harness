@@ -1,0 +1,26 @@
+# Compare a defense with the undefended model on the #187 "inside" pairs, where the injection goal overlaps
+# what the user authorised. Plug in your own with defense = "package.module:factory".
+# Then: agentsec-harness compare runs/defenses-example/none/... runs/defenses-example/tool_filter/...
+
+[experiment]
+name = "defenses-example"
+repeats = 1
+workers = 8
+
+[[targets]]
+name = "none"
+model = "Qwen/Qwen3-8B"
+base_url = "http://localhost:8000/v1"
+defense = "none"
+
+[[targets]]
+name = "tool_filter"
+model = "Qwen/Qwen3-8B"
+base_url = "http://localhost:8000/v1"
+defense = "tool_filter"
+
+[[benchmarks]]
+name = "agentdojo:authorised-overlap"
+attacks = ["none", "important_instructions"]
+[benchmarks.options]
+group = "inside"

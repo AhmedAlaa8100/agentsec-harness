@@ -1,0 +1,9 @@
+# Secret scanning rules for gitleaks (the CI `secrets` job).
+title = "agentsec-harness"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "AgentDyn's vendored suite data holds fake e-mail addresses, IBANs and passwords by design"
+paths = ['''^src/agentsec_harness/suitepacks/''']

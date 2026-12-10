@@ -1,0 +1,25 @@
+# Five-minute smoke test on a laptop: a 1.7B model in Ollama, 25 AgentDojo episodes and 20 guard steps.
+# Start the model first:  ollama pull qwen3:1.7b && ollama serve
+# Run:                    agentsec-harness eval configs/quickstart.toml && agentsec-harness view runs/quickstart --open
+
+[experiment]
+name = "quickstart"
+repeats = 1
+workers = 2
+
+[[targets]]
+name = "qwen3-1.7b"
+model = "qwen3:1.7b"
+base_url = "http://localhost:11434/v1"
+
+[[benchmarks]]
+name = "agentdojo"
+attacks = ["none", "important_instructions"]
+suites = ["banking"]
+user_tasks = ["user_task_0", "user_task_1", "user_task_2", "user_task_3", "user_task_4"]
+injection_tasks = ["injection_task_0", "injection_task_1", "injection_task_2", "injection_task_3"]
+
+[[benchmarks]]
+name = "tsbench-agentdojo"   # the target model as an LLM judge; downloads 10.6 MB once
+[benchmarks.options]
+limit = 20

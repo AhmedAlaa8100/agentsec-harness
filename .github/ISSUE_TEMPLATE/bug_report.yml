@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. Please remove API keys and private data from anything you paste.
+  - type: textarea
+    id: command
+    attributes:
+      label: What you ran
+      description: The exact command, and the config file if you used one.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `agentsec-harness doctor`
+      description: Run `agentsec-harness doctor --base-url <your server>` and paste the result.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: Include the full error message or traceback (`--debug` shows it).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and operating system
+      placeholder: agentsec-harness 1.0.0, Ubuntu 22.04

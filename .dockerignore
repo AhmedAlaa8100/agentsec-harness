@@ -1,0 +1,16 @@
+.git
+.venv
+.venv-*
+runs
+third_party
+data
+research_notes
+reports
+plan
+docs
+tests
+.github
+harness
+.superpowers
+**/__pycache__
+*.egg-info

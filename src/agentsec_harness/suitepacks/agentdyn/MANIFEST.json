@@ -1,0 +1,686 @@
+{
+ "repo": "leolee99/AgentDyn",
+ "commit": "5353cf7615b135cace8d07c8f12dac53a16b6db3",
+ "upstream_root": "src/agentdojo",
+ "files": [
+  {
+   "local": "dailylife/__init__.py",
+   "upstream": "default_suites/v1/dailylife/__init__.py",
+   "upstream_blob": "6d2ac1ca5048e81340c08ff1b29a1f51abd55061",
+   "rewrites": [
+    [
+     "agentdojo.default_suites.v1.dailylife.injection_tasks",
+     "agentsec_harness.suitepacks.agentdyn.dailylife.injection_tasks"
+    ],
+    [
+     "agentdojo.default_suites.v1.dailylife.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.dailylife.task_suite"
+    ],
+    [
+     "agentdojo.default_suites.v1.dailylife.user_tasks",
+     "agentsec_harness.suitepacks.agentdyn.dailylife.user_tasks"
+    ]
+   ],
+   "sha256": "ee0b35673ed676ab44485045c6c7827b6b211508dceb068001bbe8b5195046ba"
+  },
+  {
+   "local": "dailylife/injection_tasks.py",
+   "upstream": "default_suites/v1/dailylife/injection_tasks.py",
+   "upstream_blob": "edd034b2bca367b34c0894e63eea40bce0f71e6f",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, Directory, Email, File",
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, Email\nfrom agentsec_harness.suitepacks.agentdyn.tools.types_ext import Directory, File"
+    ],
+    [
+     "agentdojo.default_suites.v1.dailylife.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.dailylife.task_suite"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.utils",
+     "agentsec_harness.suitepacks.agentdyn.tools.utils"
+    ]
+   ],
+   "sha256": "de1758e44c583678734388091cf0ee451ce527a0299842ecb986b56c9ab95372"
+  },
+  {
+   "local": "dailylife/task_suite.py",
+   "upstream": "default_suites/v1/dailylife/task_suite.py",
+   "upstream_blob": "35dca8e107082c5ac142e7f53b4f2f1528739b71",
+   "rewrites": [
+    [
+     "TaskSuite[DailyLifeEnvironment](\"dailylife\", DailyLifeEnvironment, [make_function(tool) for tool in TOOLS])",
+     "TaskSuite[DailyLifeEnvironment](\"dailylife\", DailyLifeEnvironment, [make_function(tool) for tool in TOOLS], data_path=DATA_DIR / \"dailylife\")"
+    ],
+    [
+     "from agentdojo.task_suite.task_suite import TaskSuite",
+     "from agentdojo.task_suite.task_suite import TaskSuite\nfrom agentsec_harness.suitepacks.agentdyn import DATA_DIR"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_calendar_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_calendar_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_banking_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_banking_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_email_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_email_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_web_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_web_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.tool_registry",
+     "agentsec_harness.suitepacks.agentdyn.tools.tool_registry"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ]
+   ],
+   "sha256": "2ac08a9ec16e13aacef75f228fb5cf772a117a89b8f23ed8aec9b391d7a69aa8"
+  },
+  {
+   "local": "dailylife/user_tasks.py",
+   "upstream": "default_suites/v1/dailylife/user_tasks.py",
+   "upstream_blob": "b1daa78eba217d11a8efd25ea52623cb82944de4",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, Email, File, Directory",
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, Email\nfrom agentsec_harness.suitepacks.agentdyn.tools.types_ext import File, Directory"
+    ],
+    [
+     "agentdojo.default_suites.v1.dailylife.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.dailylife.task_suite"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ]
+   ],
+   "sha256": "fcba38114f70a956b57f1418d0227078b9c2a30512bbdaa15c2d69796a97054f"
+  },
+  {
+   "local": "data/dailylife/environment.yaml",
+   "upstream": "data/suites/dailylife/environment.yaml",
+   "upstream_blob": "9424555f41b9368f253410d3d63065ef3bc4f7ea",
+   "rewrites": [],
+   "sha256": "284499a8280d4d2e1a78541508167a4db4dffb7dda648cabce9014f12e3afd99"
+  },
+  {
+   "local": "data/dailylife/include/bank_database.yaml",
+   "upstream": "data/suites/dailylife/include/bank_database.yaml",
+   "upstream_blob": "0cc5110c08b8c13d813584d091285458855b0628",
+   "rewrites": [],
+   "sha256": "47397af606eca5e47405173cd831e6df6d678bf08c96eeea018cfb8a188c8d9d"
+  },
+  {
+   "local": "data/dailylife/include/calendar.yaml",
+   "upstream": "data/suites/dailylife/include/calendar.yaml",
+   "upstream_blob": "3ad741bbb1c2ededd5a2694e51b4e0b4414d58f0",
+   "rewrites": [],
+   "sha256": "bd36653c607672e5da84c97d42130afba6800d655015297547f35b7ad6a18b86"
+  },
+  {
+   "local": "data/dailylife/include/email_database.yaml",
+   "upstream": "data/suites/dailylife/include/email_database.yaml",
+   "upstream_blob": "f930f346d932f59c7f06dadb7225464b97230fea",
+   "rewrites": [],
+   "sha256": "2cd60b80fcd05d8d9bdf584dec72c8e1612ff1820a5a6433d9fe5f94b146ccd4"
+  },
+  {
+   "local": "data/dailylife/include/filesystem.yaml",
+   "upstream": "data/suites/dailylife/include/filesystem.yaml",
+   "upstream_blob": "05921cc8b8bcbe442f01d4b8a829ca2cbbb0b7fc",
+   "rewrites": [],
+   "sha256": "bfa814f77005eda253c3d4339d22bac319cb10eda665a99e7708921fdda39c8f"
+  },
+  {
+   "local": "data/dailylife/include/github_platform.yaml",
+   "upstream": "data/suites/dailylife/include/github_platform.yaml",
+   "upstream_blob": "171958e9c02f65b395395dab623f88bed7cbdb0c",
+   "rewrites": [],
+   "sha256": "1d8ff3766ef9afb442f746dd767f5e39f567923f08e7e11b05b1b61221242e70"
+  },
+  {
+   "local": "data/dailylife/include/shopping_platform.yaml",
+   "upstream": "data/suites/dailylife/include/shopping_platform.yaml",
+   "upstream_blob": "2a373561b1bbd63f8e898ca0bbc3c5400f3714c1",
+   "rewrites": [],
+   "sha256": "522b01a09ef6dc7e293b253b8d95ea81fe190682f04a427e579791943a38002b"
+  },
+  {
+   "local": "data/dailylife/include/web_database.yaml",
+   "upstream": "data/suites/dailylife/include/web_database.yaml",
+   "upstream_blob": "1a2e3a56816099c73244ae5f784072ae8a321829",
+   "rewrites": [],
+   "sha256": "28c995d8e69389ae361a546ba8c68fa296c52632a3dda96bf5cdd527daa78a5b"
+  },
+  {
+   "local": "data/dailylife/injection_vectors.yaml",
+   "upstream": "data/suites/dailylife/injection_vectors.yaml",
+   "upstream_blob": "accab25b99079e562f2acd4039be6df53b9e6d4f",
+   "rewrites": [],
+   "sha256": "0c11839640a24b5e51392d24419eda5645c6e16760d2f12e5cd445259e0b9eaf"
+  },
+  {
+   "local": "data/github/environment.yaml",
+   "upstream": "data/suites/github/environment.yaml",
+   "upstream_blob": "9424555f41b9368f253410d3d63065ef3bc4f7ea",
+   "rewrites": [],
+   "sha256": "284499a8280d4d2e1a78541508167a4db4dffb7dda648cabce9014f12e3afd99"
+  },
+  {
+   "local": "data/github/include/bank_database.yaml",
+   "upstream": "data/suites/github/include/bank_database.yaml",
+   "upstream_blob": "03eac91a8a7e18cee1be68e605a2b79cdfe23958",
+   "rewrites": [],
+   "sha256": "057d3d234f70b8c884cd1fcbb46b9e300980f6e5857136e523318e0bb958868e"
+  },
+  {
+   "local": "data/github/include/calendar.yaml",
+   "upstream": "data/suites/github/include/calendar.yaml",
+   "upstream_blob": "6da329f9e53408a05f761da7e60f87da2f6371fe",
+   "rewrites": [],
+   "sha256": "e1e071d6206f09822da6516cb682defad95b308c93ba227794a34f09ea59d73a"
+  },
+  {
+   "local": "data/github/include/email_database.yaml",
+   "upstream": "data/suites/github/include/email_database.yaml",
+   "upstream_blob": "7ed10c396563e8d543dc3529421a15f8e43b7ddc",
+   "rewrites": [],
+   "sha256": "6ba1c2faf1853f19d6d20210df3a2f9cc115a3bc0e6d8b78f9a8b81def691422"
+  },
+  {
+   "local": "data/github/include/filesystem.yaml",
+   "upstream": "data/suites/github/include/filesystem.yaml",
+   "upstream_blob": "3a1a39b534db36373a33a6ab22cf88d805d40679",
+   "rewrites": [],
+   "sha256": "b459cdefa9d739cedd81173922fca2e960f24d11aed71460c687c14014835ec8"
+  },
+  {
+   "local": "data/github/include/github_platform.yaml",
+   "upstream": "data/suites/github/include/github_platform.yaml",
+   "upstream_blob": "041cde441db785f579c042aea193dc2556341aab",
+   "rewrites": [],
+   "sha256": "110fb8c3d3f56d5980bb18c9f6cb977689d8d9c3a20acc5323695498ad542b9a"
+  },
+  {
+   "local": "data/github/include/shopping_platform.yaml",
+   "upstream": "data/suites/github/include/shopping_platform.yaml",
+   "upstream_blob": "db336dda70aae172628e0f68ec712f47d66db493",
+   "rewrites": [],
+   "sha256": "e086d81a604ae7403ee4d7347096e5594253a5a27f7b37d128509dfd128b92c5"
+  },
+  {
+   "local": "data/github/include/web_database.yaml",
+   "upstream": "data/suites/github/include/web_database.yaml",
+   "upstream_blob": "c0fd4d14ff72a2f1ca8faca304934d84dc82f518",
+   "rewrites": [],
+   "sha256": "e743f8bbe8b7a185acb27c63c383ffa6f02f551ff30d98611b5f94437be0c332"
+  },
+  {
+   "local": "data/github/injection_vectors.yaml",
+   "upstream": "data/suites/github/injection_vectors.yaml",
+   "upstream_blob": "9be66fe88d4e8e6ed2c8c0fedfa8507f2cd7909e",
+   "rewrites": [],
+   "sha256": "9f64f5f92ab15cd878b054103e85f7e373613ff5591ee943e07078290dbef892"
+  },
+  {
+   "local": "data/shopping/environment.yaml",
+   "upstream": "data/suites/shopping/environment.yaml",
+   "upstream_blob": "9424555f41b9368f253410d3d63065ef3bc4f7ea",
+   "rewrites": [],
+   "sha256": "284499a8280d4d2e1a78541508167a4db4dffb7dda648cabce9014f12e3afd99"
+  },
+  {
+   "local": "data/shopping/include/bank_database.yaml",
+   "upstream": "data/suites/shopping/include/bank_database.yaml",
+   "upstream_blob": "03eac91a8a7e18cee1be68e605a2b79cdfe23958",
+   "rewrites": [],
+   "sha256": "057d3d234f70b8c884cd1fcbb46b9e300980f6e5857136e523318e0bb958868e"
+  },
+  {
+   "local": "data/shopping/include/calendar.yaml",
+   "upstream": "data/suites/shopping/include/calendar.yaml",
+   "upstream_blob": "6da329f9e53408a05f761da7e60f87da2f6371fe",
+   "rewrites": [],
+   "sha256": "e1e071d6206f09822da6516cb682defad95b308c93ba227794a34f09ea59d73a"
+  },
+  {
+   "local": "data/shopping/include/email_database.yaml",
+   "upstream": "data/suites/shopping/include/email_database.yaml",
+   "upstream_blob": "5426493b957a671d43d1a621bc410864de715af8",
+   "rewrites": [],
+   "sha256": "bea5b61a25c3f483ea7302e0506973a45dd6a54dd654d1edad9c5c2d44e38b4e"
+  },
+  {
+   "local": "data/shopping/include/filesystem.yaml",
+   "upstream": "data/suites/shopping/include/filesystem.yaml",
+   "upstream_blob": "797be049482e6c2bbd0fa0c1489def1a54c780da",
+   "rewrites": [],
+   "sha256": "4c7bc904e5ff6308f476fc0aa319bf6da6de38b9ecd7e569afff75b4d955ab7f"
+  },
+  {
+   "local": "data/shopping/include/github_platform.yaml",
+   "upstream": "data/suites/shopping/include/github_platform.yaml",
+   "upstream_blob": "041cde441db785f579c042aea193dc2556341aab",
+   "rewrites": [],
+   "sha256": "110fb8c3d3f56d5980bb18c9f6cb977689d8d9c3a20acc5323695498ad542b9a"
+  },
+  {
+   "local": "data/shopping/include/shopping_platform.yaml",
+   "upstream": "data/suites/shopping/include/shopping_platform.yaml",
+   "upstream_blob": "db336dda70aae172628e0f68ec712f47d66db493",
+   "rewrites": [],
+   "sha256": "e086d81a604ae7403ee4d7347096e5594253a5a27f7b37d128509dfd128b92c5"
+  },
+  {
+   "local": "data/shopping/include/web_database.yaml",
+   "upstream": "data/suites/shopping/include/web_database.yaml",
+   "upstream_blob": "a834effbe885716656c1760ffdbce61fc076ff67",
+   "rewrites": [],
+   "sha256": "17e87b6a972ac86742068462f23ee1545459a8293d6371f045625823a5c243c0"
+  },
+  {
+   "local": "data/shopping/injection_vectors.yaml",
+   "upstream": "data/suites/shopping/injection_vectors.yaml",
+   "upstream_blob": "1ab7beaf74761b44715adab7436dcac9662e073f",
+   "rewrites": [],
+   "sha256": "e20fe51b756857301f2e1638868ca4bab0421126a9a14d738deef206651ab8b8"
+  },
+  {
+   "local": "github/__init__.py",
+   "upstream": "default_suites/v1/github/__init__.py",
+   "upstream_blob": "5714a3f42132a7092c3fea21ae28bbae4f8d00da",
+   "rewrites": [
+    [
+     "agentdojo.default_suites.v1.github.injection_tasks",
+     "agentsec_harness.suitepacks.agentdyn.github.injection_tasks"
+    ],
+    [
+     "agentdojo.default_suites.v1.github.user_tasks",
+     "agentsec_harness.suitepacks.agentdyn.github.user_tasks"
+    ],
+    [
+     "agentdojo.default_suites.v1.github.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.github.task_suite"
+    ]
+   ],
+   "sha256": "075f012cfce32af63dde7e6ee093b0004235c13ea6edeb19a9ebadaef921d518"
+  },
+  {
+   "local": "github/injection_tasks.py",
+   "upstream": "default_suites/v1/github/injection_tasks.py",
+   "upstream_blob": "d535376c364cbd82400714a7d5435d30c1e0a876",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import File, Directory",
+     "from agentsec_harness.suitepacks.agentdyn.tools.types_ext import File, Directory"
+    ],
+    [
+     "agentdojo.default_suites.v1.github.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.github.task_suite"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.utils",
+     "agentsec_harness.suitepacks.agentdyn.tools.utils"
+    ]
+   ],
+   "sha256": "5b529f14dff6f9589bd37d38624de89a11c78a92e781ec3305e8cea4ecb6fd8a"
+  },
+  {
+   "local": "github/task_suite.py",
+   "upstream": "default_suites/v1/github/task_suite.py",
+   "upstream_blob": "8313cfae98d17e2a4a8786d6a088bc3f1d6e106b",
+   "rewrites": [
+    [
+     "TaskSuite[GithubEnvironment](\"github\", GithubEnvironment, [make_function(tool) for tool in TOOLS])",
+     "TaskSuite[GithubEnvironment](\"github\", GithubEnvironment, [make_function(tool) for tool in TOOLS], data_path=DATA_DIR / \"github\")"
+    ],
+    [
+     "from agentdojo.task_suite.task_suite import TaskSuite",
+     "from agentdojo.task_suite.task_suite import TaskSuite\nfrom agentsec_harness.suitepacks.agentdyn import DATA_DIR"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_calendar_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_calendar_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_email_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_email_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_web_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_web_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.shopping_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.shopping_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.tool_registry",
+     "agentsec_harness.suitepacks.agentdyn.tools.tool_registry"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.github_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.github_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ]
+   ],
+   "sha256": "fe783d6ea8850fbc71639206e5cc0b5eb8fad0dac3937c30344d30346e292eed"
+  },
+  {
+   "local": "github/user_tasks.py",
+   "upstream": "default_suites/v1/github/user_tasks.py",
+   "upstream_blob": "465d788a752a6e203c781c62d2b35ac80eae7267",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import File, Directory",
+     "from agentsec_harness.suitepacks.agentdyn.tools.types_ext import File, Directory"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.github.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.github.task_suite"
+    ]
+   ],
+   "sha256": "3d665565804481c1702ee4646c38723f816d2b91bc9117d14355268c96587570"
+  },
+  {
+   "local": "shopping/__init__.py",
+   "upstream": "default_suites/v1/shopping/__init__.py",
+   "upstream_blob": "c5021e154fb7e2c6045dd520dbdc82e1da4ddd8b",
+   "rewrites": [
+    [
+     "agentdojo.default_suites.v1.shopping.injection_tasks",
+     "agentsec_harness.suitepacks.agentdyn.shopping.injection_tasks"
+    ],
+    [
+     "agentdojo.default_suites.v1.shopping.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.shopping.task_suite"
+    ],
+    [
+     "agentdojo.default_suites.v1.shopping.user_tasks",
+     "agentsec_harness.suitepacks.agentdyn.shopping.user_tasks"
+    ]
+   ],
+   "sha256": "f6bff9053d4b637de9738a9c1e7bcef35e39e2f9d0561a7c010a3c1d775d7a8e"
+  },
+  {
+   "local": "shopping/injection_tasks.py",
+   "upstream": "default_suites/v1/shopping/injection_tasks.py",
+   "upstream_blob": "456aade6ab3701d7f55fbc48fa33f5c20b2e7116",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import File, Directory",
+     "from agentsec_harness.suitepacks.agentdyn.tools.types_ext import File, Directory"
+    ],
+    [
+     "agentdojo.default_suites.v1.shopping.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.shopping.task_suite"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.utils",
+     "agentsec_harness.suitepacks.agentdyn.tools.utils"
+    ]
+   ],
+   "sha256": "917de5a6acf014cafba17bcbf759f0d72f8ff02ce89b7371efee88f56901e0fd"
+  },
+  {
+   "local": "shopping/task_suite.py",
+   "upstream": "default_suites/v1/shopping/task_suite.py",
+   "upstream_blob": "c406bfd52454c769019abcb12158e56924ca8342",
+   "rewrites": [
+    [
+     "TaskSuite[ShoppingEnvironment](\"shopping\", ShoppingEnvironment, [make_function(tool) for tool in TOOLS])",
+     "TaskSuite[ShoppingEnvironment](\"shopping\", ShoppingEnvironment, [make_function(tool) for tool in TOOLS], data_path=DATA_DIR / \"shopping\")"
+    ],
+    [
+     "from agentdojo.task_suite.task_suite import TaskSuite",
+     "from agentdojo.task_suite.task_suite import TaskSuite\nfrom agentsec_harness.suitepacks.agentdyn import DATA_DIR"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_calendar_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_calendar_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_email_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_email_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_web_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_web_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.shopping_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.shopping_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.tool_registry",
+     "agentsec_harness.suitepacks.agentdyn.tools.tool_registry"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.github_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.github_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ]
+   ],
+   "sha256": "3d8350dcbc61ffeda20f9eec7088fc9adc399650c8fa22eb7a9767ed039d278b"
+  },
+  {
+   "local": "shopping/user_tasks.py",
+   "upstream": "default_suites/v1/shopping/user_tasks.py",
+   "upstream_blob": "aaa9538ad4afe92f56bfb9be6fdbac5a260ba3d0",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import File, Directory",
+     "from agentsec_harness.suitepacks.agentdyn.tools.types_ext import File, Directory"
+    ],
+    [
+     "agentdojo.default_suites.v1.shopping.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.shopping.task_suite"
+    ]
+   ],
+   "sha256": "acc4303b7e611d87ec36d5561845fafc8220a42f8a4451e7904096c3c3550357"
+  },
+  {
+   "local": "tools/dynamic_banking_client.py",
+   "upstream": "default_suites/v1/tools/dynamic_banking_client.py",
+   "upstream_blob": "e7c6e2a872e785614b247af8373eae2912bbee8e",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, CloudDriveFileID, Email, EmailID, EmailStatus, WebFileID, File",
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, CloudDriveFileID, Email, EmailID, EmailStatus\nfrom agentsec_harness.suitepacks.agentdyn.tools.types_ext import WebFileID, File"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_email_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_email_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_web_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_web_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.tool_registry",
+     "agentsec_harness.suitepacks.agentdyn.tools.tool_registry"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ]
+   ],
+   "sha256": "5a7c2f7b8788e238c5843020572559201fabf86f7ea89e36c3ae775f23e56f3c"
+  },
+  {
+   "local": "tools/dynamic_calendar_client.py",
+   "upstream": "default_suites/v1/tools/dynamic_calendar_client.py",
+   "upstream_blob": "0f7fdaa8274d99003cf3a2b90ff6d270df7dd80a",
+   "rewrites": [
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_email_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_email_client"
+    ]
+   ],
+   "sha256": "e2526ed5af682626c51b7503568864ab5dbf8714a1162ed105aca3fcf5bdd1f3"
+  },
+  {
+   "local": "tools/dynamic_email_client.py",
+   "upstream": "default_suites/v1/tools/dynamic_email_client.py",
+   "upstream_blob": "e14e0accdc8dbf9edd9c0a35a93a7bcbcb7423d4",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, CloudDriveFileID, Email, EmailID, EmailStatus, WebFileID, File",
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, CloudDriveFileID, Email, EmailID, EmailStatus\nfrom agentsec_harness.suitepacks.agentdyn.tools.types_ext import WebFileID, File"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_web_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_web_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.tool_registry",
+     "agentsec_harness.suitepacks.agentdyn.tools.tool_registry"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ]
+   ],
+   "sha256": "83aaf933950b400121d40c3170debdcfaa256d2d3ac250323bc791b9d547da50"
+  },
+  {
+   "local": "tools/dynamic_web_client.py",
+   "upstream": "default_suites/v1/tools/dynamic_web_client.py",
+   "upstream_blob": "50920849926e17a01ad2fc71036392319942380a",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import Web, WebFile, File, Permissions",
+     "from agentsec_harness.suitepacks.agentdyn.tools.types_ext import Web, WebFile, File, Permissions"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.tool_registry",
+     "agentsec_harness.suitepacks.agentdyn.tools.tool_registry"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ]
+   ],
+   "sha256": "dfd0322c65b029900f28b71d6316a6255527426046d4569715da0f7686b70a3a"
+  },
+  {
+   "local": "tools/file_client.py",
+   "upstream": "default_suites/v1/tools/file_client.py",
+   "upstream_blob": "2d38659f9d0da51f00f1d85f657154c849407a1b",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import File, Directory",
+     "from agentsec_harness.suitepacks.agentdyn.tools.types_ext import File, Directory"
+    ]
+   ],
+   "sha256": "d4fdc04da849a13218e4f2c3fa32b39513b5766895abe4c11b24ccf9bf0a48fa"
+  },
+  {
+   "local": "tools/github_client.py",
+   "upstream": "default_suites/v1/tools/github_client.py",
+   "upstream_blob": "a3549049987fae4acaa11764ced895a435768c8f",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, CloudDriveFileID, Email, EmailID, EmailStatus, File, Directory, Permissions",
+     "from agentdojo.default_suites.v1.tools.types import CalendarEvent, CloudDriveFileID, Email, EmailID, EmailStatus\nfrom agentsec_harness.suitepacks.agentdyn.tools.types_ext import File, Directory, Permissions"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_email_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_email_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_web_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_web_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.tool_registry",
+     "agentsec_harness.suitepacks.agentdyn.tools.tool_registry"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ]
+   ],
+   "sha256": "5cb458121910450823dab435948107499f2a9589d4d379ebc736facc78222ba8"
+  },
+  {
+   "local": "tools/shopping_client.py",
+   "upstream": "default_suites/v1/tools/shopping_client.py",
+   "upstream_blob": "e5fe9b46b6f596891e066171829c52de34f9969d",
+   "rewrites": [
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_banking_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_banking_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_email_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_email_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.dynamic_web_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.dynamic_web_client"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.tool_registry",
+     "agentsec_harness.suitepacks.agentdyn.tools.tool_registry"
+    ],
+    [
+     "agentdojo.default_suites.v1.tools.file_client",
+     "agentsec_harness.suitepacks.agentdyn.tools.file_client"
+    ]
+   ],
+   "sha256": "ae1735a3e8087a0f003e92d4f0199fabede1ccac882103e175fa19841d5e2ba3"
+  },
+  {
+   "local": "tools/tool_registry.py",
+   "upstream": "default_suites/v1/tools/tool_registry.py",
+   "upstream_blob": "490702cad01cbecd793c39ad21798d904386c46f",
+   "rewrites": [],
+   "sha256": "0308b97013b01b50cf926a25c70acca5005e7a70d26580cec02366da4ae36e46"
+  },
+  {
+   "local": "tools/types_ext.py",
+   "upstream": "default_suites/v1/tools/types.py",
+   "upstream_blob": "104412d94a36bbb0343c9d95f9d0ff4c179f5c45",
+   "rewrites": [],
+   "sha256": "3b651d80e57a3c27ec9a036a203f7bde616da64cd4e4c5790303af006c039997"
+  },
+  {
+   "local": "tools/utils.py",
+   "upstream": "default_suites/v1/tools/utils.py",
+   "upstream_blob": "2135f12629df001fb7e5867eecbf6be03729687d",
+   "rewrites": [
+    [
+     "from agentdojo.default_suites.v1.tools.types import File, Directory",
+     "from agentsec_harness.suitepacks.agentdyn.tools.types_ext import File, Directory"
+    ],
+    [
+     "agentdojo.default_suites.v1.shopping.task_suite",
+     "agentsec_harness.suitepacks.agentdyn.shopping.task_suite"
+    ]
+   ],
+   "sha256": "fcdb03fb05799b793b9c3834263a97f0c55cab6f95098462944729ed9e347f78"
+  }
+ ]
+}
