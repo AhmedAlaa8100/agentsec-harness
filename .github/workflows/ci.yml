@@ -75,7 +75,7 @@ jobs:
           "$bin/agentsec-harness" doctor --base-url http://localhost:1/v1 | tee doctor.txt
           ! grep -q '^fail' doctor.txt
       - if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
