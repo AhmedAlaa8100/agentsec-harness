@@ -70,6 +70,7 @@ security issues go to [private reporting](https://github.com/AhmedAlaa8100/agent
 - **AgentDojo workarounds:** errors, crashes and unfinished items are `unknown`, never attack successes
   (AgentDojo's own number is kept as `asr_agentdojo_raw`); temperature 0 is really sent; one crash does not
   abort the rest; the installed agentdojo 0.1.35 is hash-pinned and checked before every run.
+- **Seeds at temperature 0:** the seed is sent on every request, but greedy decoding makes it a no-op on most servers; repeat-to-repeat variation then comes only from GPU/server nondeterminism, not from the seed.
 - **Episode engine:** the harness runs episodes itself, to keep every retry attempt; a test replays ground
   truths and checks it scores identically to `TaskSuite.run_task_with_pipeline`.
 - **AgentDyn:** its three suites are vendored as a suite pack on upstream AgentDojo; a test reverses the

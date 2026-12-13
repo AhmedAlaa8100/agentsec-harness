@@ -33,7 +33,7 @@ def _parser(prog: str, help_text: str, example: str, sub=None, **kw) -> argparse
 
 
 def _spec_from_args(a):
-    from agentsec_harness.spec import BenchmarkSel, from_flags, load_experiment
+    from agentsec_harness.spec import BenchmarkSel, from_flags, load_experiment, split_list
 
     if a.config is None:
         return from_flags(a, a.set)
@@ -50,11 +50,13 @@ def _spec_from_args(a):
         if a.attack:
             b.attacks = a.attack
         if a.suite:
-            b.suites = a.suite
+            b.suites = split_list(a.suite)
         if a.user_task:
-            b.user_tasks = a.user_task
+            b.user_tasks = split_list(a.user_task)
         if a.injection_task:
-            b.injection_tasks = a.injection_task
+            b.injection_tasks = split_list(a.injection_task)
+        if getattr(a, "item_ids", None):
+            b.item_ids = split_list(a.item_ids)
     for k in ("repeats", "workers", "name"):
         if getattr(a, k) is not None:
             setattr(spec, k, getattr(a, k))
@@ -65,7 +67,7 @@ def _spec_from_args(a):
 
 def cmd_eval(a) -> int:
     from agentsec_harness.executor import run_experiment
-    from agentsec_harness.report import table
+    from agentsec_harness.report import episodes_csv, failure_summary, table
     from agentsec_harness.scoring import score_run
     from agentsec_harness.spec import save_experiment
 
@@ -80,10 +82,17 @@ def cmd_eval(a) -> int:
         return 0
     for d in result.run_dirs:
         score_run(d)
-    print(table(Path(spec.out) / spec.name))
-    if result.failed:
+    root = Path(spec.out) / spec.name
+    csv_path = root / "episodes.csv"
+    csv_path.write_text(episodes_csv(root), encoding="utf-8")
+    print(table(root))
+    print(f"per-episode results: {csv_path}", file=sys.stderr)
+    if result.failed or result.errors:
         print(f"{result.failed} items did not finish (unknown in the scores); rerun the same command to retry them",
               file=sys.stderr)
+        summary = failure_summary(result.errors)
+        if summary:
+            print(summary, file=sys.stderr)
     return 0
 
 
@@ -106,10 +115,16 @@ def add_eval(sub):
     g = p.add_argument_group("what to run")
     g.add_argument("--benchmark", action="append", help="repeatable; see `agentsec-harness list benchmarks`")
     g.add_argument("--attack", action="append", help="repeatable; 'none' is the benign run")
-    g.add_argument("--suite", action="append", help="repeatable; AgentDojo/AgentDyn suites")
-    g.add_argument("--user-task", action="append")
-    g.add_argument("--injection-task", action="append")
-    g.add_argument("--repeats", type=int, help="seeds per run")
+    g.add_argument("--suite", action="append",
+                   help="repeatable or comma-separated; AgentDojo/AgentDyn suites")
+    g.add_argument("--user-task", action="append", help="repeatable or comma-separated user task ids")
+    g.add_argument("--injection-task", action="append", help="repeatable or comma-separated injection task ids")
+    g.add_argument("--item", "--task", dest="item_ids", action="append", metavar="ID",
+                   help="repeatable or comma-separated exact item ids (e.g. banking/user_task_0); "
+                        "works for episodic and step benchmarks without editing the config")
+    g.add_argument("--repeats", type=int,
+                   help="seeds per run (at temperature 0 the seed does not resample; variation is "
+                        "server/GPU nondeterminism only)")
     g.add_argument("--limit", type=int, help="only the first N items of each run")
     g = p.add_argument_group("experiment")
     g.add_argument("--name", help="experiment name (its directory under --out)")
@@ -249,8 +264,8 @@ def add_doctor(sub):
 
 
 def cmd_report(a) -> int:
-    from agentsec_harness.report import table
-    text = table(a.root, a.format)
+    from agentsec_harness.report import episodes_csv, table
+    text = episodes_csv(a.root) if a.format == "episodes" else table(a.root, a.format)
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8")
         print(f"wrote {a.out}", file=sys.stderr)
@@ -275,10 +290,13 @@ def cmd_view(a) -> int:
 
 
 def add_results(sub):
-    p = _parser("report", "Print the results table of an experiment (repeats as mean [min–max]).",
-                "agentsec-harness report runs/gate --format csv --out gate.csv", sub)
+    p = _parser("report", "Print the results table of an experiment (repeats as mean [min–max]), "
+                "or one row per episode/item with --format episodes (CSV).",
+                "agentsec-harness report runs/gate --format csv --out gate.csv\n"
+                "  agentsec-harness report runs/gate --format episodes --out episodes.csv", sub)
     p.add_argument("root", type=Path)
-    p.add_argument("--format", choices=["md", "csv"], default="md")
+    p.add_argument("--format", choices=["md", "csv", "episodes"], default="md",
+                   help="md/csv: the aggregated table; episodes: one CSV row per episode/item")
     p.add_argument("--out", type=Path)
     p.set_defaults(fn=cmd_report)
     p = _parser("compare", "Compare two runs: metric differences with paired permutation p-values.",
@@ -311,17 +329,29 @@ def cmd_data_fetch(a) -> int:
     return 0
 
 
+def _fmt_mb(n: float) -> str:
+    return f"{n / 1e6:6.1f} MB" if n >= 1e6 else f"{n / 1e3:6.1f} KB"
+
+
 def cmd_data_info(a) -> int:
-    from agentsec_harness.cache import cache_dir
+    from agentsec_harness.cache import cache_dir, sha256_of
     from agentsec_harness.registry import BENCHMARKS
     print(f"cache: {cache_dir()}  (set AGENTSEC_HARNESS_CACHE to move it)")
     for name in BENCHMARKS.names():
         b = BENCHMARKS.get(name)
         if b.kind != "step":
             continue
-        for fname, (_, _, size) in b.files.items():
-            state = "present" if b.path(fname).exists() else "missing"
-            print(f"{name:20} {fname:34} {size / 1e6:6.1f} MB  {state}")
+        for fname, (_, digest, size) in b.files.items():
+            path = b.path(fname)
+            if not path.exists():
+                print(f"{name:20} {fname:34} expected {_fmt_mb(size)}  missing")
+                continue
+            actual = path.stat().st_size
+            try:
+                state = "hash ok" if sha256_of(path) == digest else "hash MISMATCH"
+            except OSError as e:
+                state = f"hash unreadable ({e})"
+            print(f"{name:20} {fname:34} {_fmt_mb(actual)} on disk, {_fmt_mb(size)} expected  {state}")
     return 0
 
 
@@ -338,7 +368,8 @@ def add_data(sub):
                 "agentsec-harness data fetch tsbench-agentdojo intentflow", dsub)
     q.add_argument("benchmarks", nargs="*")
     q.set_defaults(fn=cmd_data_fetch)
-    q = _parser("info", "Show the cache location and which data files are present.", "agentsec-harness data info", dsub)
+    q = _parser("info", "Show the cache location, each data file's size on disk vs expected, "
+                "and whether its SHA-256 hash check passes.", "agentsec-harness data info", dsub)
     q.set_defaults(fn=cmd_data_info)
     p = sub.add_parser("pin", help="Check the installed AgentDojo against the pin.")
     psub = p.add_subparsers(dest="pin_cmd", required=True)

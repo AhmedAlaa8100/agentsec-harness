@@ -74,4 +74,6 @@ class FileStepBenchmark:
         if limit is not None and int(limit) == 0:
             return []  # no items, so no data needed
         items = self.load(sel, offline)
+        if sel.item_ids is not None:
+            items = [i for i in items if i.id in sel.item_ids]
         return items if limit is None else items[: int(limit)]

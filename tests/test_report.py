@@ -1,7 +1,7 @@
 import json
 import re
 
-from agentsec_harness.report import build_html, segments, table
+from agentsec_harness.report import build_html, episodes_csv, failure_summary, segments, table
 from tests.test_scoring import ep, make_run
 
 
@@ -49,6 +49,18 @@ def viewer_run(tmp_path):
     lines[0]["trace"] = "traces/t0.json"
     (d / "records.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
     return root, inj
+
+
+def test_episodes_csv(tmp_path):
+    root = seeded(tmp_path, [0.5])
+    text = episodes_csv(root)
+    lines = text.splitlines()
+    assert lines[0].startswith("target,benchmark,attack,seed,item_id,cluster,status,utility,security")
+    assert len(lines) == 11  # header + 10 episodes
+    assert "banking/user_task_0" in text and ",ok,True" in text
+    assert failure_summary({"crash: ValueError": 2, "error: APIConnectionError": 1}).splitlines() == [
+        "failed items by error class:", "  2 crash: ValueError", "  1 error: APIConnectionError"]
+    assert failure_summary({}) == ""
 
 
 def test_viewer_self_contained(tmp_path):

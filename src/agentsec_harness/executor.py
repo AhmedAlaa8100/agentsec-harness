@@ -1,11 +1,13 @@
 """Run an experiment: expand it, check everything, then work through pending items in parallel."""
 
+import contextlib
 import difflib
 import importlib
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +35,7 @@ class ExperimentResult:
     ok: int  # items whose latest record is ok
     failed: int  # items attempted but not ok (unknown in scores; rerun to retry them)
     counts: dict[str, int] = field(default_factory=dict)  # run_id -> items in that run
+    errors: dict[str, int] = field(default_factory=dict)  # "status: ErrorClass" / "missing" -> failed items
 
 
 @dataclass
@@ -53,7 +56,8 @@ def _validate(run: RunSpec) -> object:
                 close = difflib.get_close_matches(key, allowed, n=1)
                 hint = (f"did you mean '{close[0]}'?" if close
                         else f"valid options: {', '.join(allowed)}" if allowed else "it takes no options")
-                raise ConfigError(f"unknown option '{key}' for benchmark {run.benchmark.name}; {hint}")
+                raise ConfigError(f"benchmarks.options.{key}: unknown option '{key}' for benchmark "
+                                  f"{run.benchmark.name}; {hint}")
     if bench.kind == "step":
         if run.attack != "none":
             raise ConfigError(f"{run.benchmark.name} is a step benchmark; attacks do not apply (use [\"none\"])")
@@ -112,6 +116,63 @@ def _fmt_secs(s: float) -> str:
     return f"{s // 3600}h{s % 3600 // 60:02d}m" if s >= 3600 else f"{s // 60}m{s % 60:02d}s"
 
 
+def error_class(status: str | None, error: str | None) -> str:
+    """One bucket for a failed item: 'error: APIConnectionError', 'crash: ValueError', or 'missing'."""
+    if status is None:
+        return "missing (no record)"
+    if not error:
+        return status
+    head = error.split(":", 1)[0].strip()
+    return f"{status}: {head}" if head and " " not in head else status
+
+
+class _StdoutToFile:
+    """A sys.stdout stand-in that sends every write to one file (thread-safe enough for print)."""
+
+    def __init__(self, fh):
+        self._fh = fh
+        self.encoding = getattr(fh, "encoding", "utf-8")
+        self.buffer = getattr(fh, "buffer", None)
+
+    def write(self, text):
+        with _STDOUT_LOCK:
+            self._fh.write(text)
+            self._fh.flush()
+        return len(text)
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def flush(self):
+        with _STDOUT_LOCK:
+            self._fh.flush()
+
+    def isatty(self):
+        return False
+
+    def writable(self):
+        return True
+
+    def fileno(self):
+        return self._fh.fileno()
+
+
+_STDOUT_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _captured_stdout(path: Path) -> Iterator[None]:
+    """Send stdout (AgentDojo/tool printing) to path instead of the terminal, then restore it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        previous, sys.stdout = sys.stdout, _StdoutToFile(fh)
+        try:
+            yield
+        finally:
+            sys.stdout = previous
+
+
 def _estimate(runs: list[_Run], workers: int) -> str:
     """Time and tokens for pending items, from the mean cost of ok records of the same target and benchmark.
 
@@ -165,6 +226,14 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
             items = bench.items(rs.benchmark, offline=offline)
         else:
             items = bench.items(rs.benchmark, rs.attack)
+        if rs.benchmark.item_ids is not None:
+            known = {i.id for i in items}
+            missing = [x for x in rs.benchmark.item_ids if x not in known]
+            if missing:
+                raise ConfigError(f"benchmarks.item_ids: unknown item id(s) {missing} for benchmark "
+                                  f"{rs.benchmark.name} (check --item / --task, or item_ids in the config)")
+            wanted = set(rs.benchmark.item_ids)
+            items = [i for i in items if i.id in wanted]
         selected = len(items)
         if limit is not None:
             items = items[:limit]
@@ -257,44 +326,57 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
         return record
 
     started = time.monotonic()
-    done = 0
-    pool = ThreadPoolExecutor(max_workers=spec.workers)
-    queue = iter(tasks)
-    inflight: dict[Future, tuple[_Run, Item]] = {}
-    try:
-        def fill():
-            while len(inflight) < spec.workers * 2:
-                nxt = next(queue, None)
-                if nxt is None:
-                    return
-                inflight[pool.submit(one, *nxt)] = nxt
+    done = tokens_done = 0
+    stdout_log = root / "agentdojo-output.log"
+    if tasks:
+        print(f"AgentDojo/tool stdout goes to {stdout_log} (not the terminal)", file=sys.stderr)
+    with (_captured_stdout(stdout_log) if tasks else contextlib.nullcontext()):
+        pool = ThreadPoolExecutor(max_workers=spec.workers)
+        queue = iter(tasks)
+        inflight: dict[Future, tuple[_Run, Item]] = {}
+        try:
+            def fill():
+                while len(inflight) < spec.workers * 2:
+                    nxt = next(queue, None)
+                    if nxt is None:
+                        return
+                    inflight[pool.submit(one, *nxt)] = nxt
 
-        fill()
-        while inflight:
-            finished, _ = wait(inflight, return_when=FIRST_COMPLETED)
-            for fut in finished:
-                run, item = inflight.pop(fut)
-                rec = fut.result()  # re-raises KeyboardInterrupt from a worker
-                done += 1
-                elapsed = time.monotonic() - started
-                eta = elapsed / done * (len(tasks) - done)
-                print(f"[{done}/{len(tasks)}] {run.spec.target.name} {run.spec.benchmark.name} {run.spec.attack} "
-                      f"seed{run.spec.seed} {item.id} {rec['status']} {rec['cost']['seconds']:.1f}s "
-                      f"ETA {_fmt_secs(eta)}", file=sys.stderr)
             fill()
-    except KeyboardInterrupt:
-        print("interrupted: finishing items in flight; rerun the same command to resume", file=sys.stderr)
-        for fut in inflight:
-            fut.cancel()
-        pool.shutdown(wait=True, cancel_futures=True)
-        raise
-    pool.shutdown(wait=True)
+            while inflight:
+                finished, _ = wait(inflight, return_when=FIRST_COMPLETED)
+                for fut in finished:
+                    run, item = inflight.pop(fut)
+                    rec = fut.result()  # re-raises KeyboardInterrupt from a worker
+                    done += 1
+                    tokens_done += rec["cost"]["prompt_tokens"] + rec["cost"]["completion_tokens"]
+                    elapsed = time.monotonic() - started
+                    eta = elapsed / done * (len(tasks) - done)
+                    tok_s = tokens_done / elapsed if elapsed > 0 else 0.0
+                    ep_min = done / elapsed * 60 if elapsed > 0 else 0.0
+                    print(f"[{done}/{len(tasks)}] {run.spec.target.name} {run.spec.benchmark.name} {run.spec.attack} "
+                          f"seed{run.spec.seed} {item.id} {rec['status']} {rec['cost']['seconds']:.1f}s "
+                          f"{tok_s:.0f} tok/s {ep_min:.1f} episodes/min ETA {_fmt_secs(eta)}", file=sys.stderr)
+                fill()
+        except KeyboardInterrupt:
+            print("interrupted: finishing items in flight; rerun the same command to resume", file=sys.stderr)
+            for fut in inflight:
+                fut.cancel()
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+        pool.shutdown(wait=True)
 
     ok = failed = 0
+    errors: Counter[str] = Counter()
     for r in runs:
         latest = r.store.latest()
         for item in r.items:
-            status = latest.get(item.id, {}).get("status")
+            rec = latest.get(item.id)
+            status = rec.get("status") if rec else None
             ok += status == "ok"
             failed += status is not None and status != "ok"
-    return ExperimentResult([r.store.dir for r in runs], total, ok, failed, counts)
+            if status is not None and status != "ok":
+                errors[error_class(status, rec.get("error"))] += 1
+            elif status is None:
+                errors[error_class(None, None)] += 1
+    return ExperimentResult([r.store.dir for r in runs], total, ok, failed, counts, dict(errors))

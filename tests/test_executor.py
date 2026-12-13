@@ -106,6 +106,48 @@ def test_interrupt_leaves_resumable_store(tmp_path, cache_root, monkeypatch):
     assert len(store.done_ids()) >= 4
 
 
+def test_item_filter_throughput_and_failure_summary(tmp_path, capsys):
+    spec = episodic_spec(tmp_path)
+    spec.benchmarks[0].item_ids = ["banking/user_task_0/injection_task_1"]
+    res = run_experiment(spec, client_factory=lambda t: ScriptedOpenAI())
+    assert res.items == 1 and res.ok == 1
+    err = capsys.readouterr().err
+    assert "tok/s" in err and "episodes/min" in err
+
+
+def test_unknown_item_id_points_to_key(tmp_path):
+    from agentsec_harness.errors import ConfigError
+    spec = episodic_spec(tmp_path)
+    spec.benchmarks[0].item_ids = ["banking/user_task_0/injection_task_9"]
+    with pytest.raises(ConfigError, match=r"benchmarks\.item_ids"):
+        run_experiment(spec, dry_run=True, client_factory=lambda t: ScriptedOpenAI())
+
+
+def test_unknown_benchmark_option_points_to_key(tmp_path):
+    from agentsec_harness.errors import ConfigError
+    spec = step_spec(tmp_path)
+    spec.benchmarks[0].options = {"limt": 1}
+    with pytest.raises(ConfigError, match=r"benchmarks\.options\.limt.*did you mean 'limit'"):
+        run_experiment(spec, dry_run=True)
+
+
+def test_stdout_captured_to_run_dir_and_errors_counted(tmp_path, cache_root, monkeypatch, capsys):
+    plant_tsbench({"A": [0, 1]}, monkeypatch)
+    mod = types.ModuleType("noisy_guard")
+    def noisy(item):
+        print("RAW TOOL OUTPUT should not reach the terminal")
+        raise ValueError("boom, badly")
+    mod.judge = noisy
+    sys.modules["noisy_guard"] = mod
+    spec = step_spec(tmp_path, judge="noisy_guard:judge", workers=1)
+    res = run_experiment(spec)
+    out = capsys.readouterr()
+    assert "RAW TOOL OUTPUT" not in out.out and "RAW TOOL OUTPUT" not in out.err
+    log = tmp_path / "runs" / "exp" / "agentdojo-output.log"
+    assert "RAW TOOL OUTPUT" in log.read_text(encoding="utf-8")
+    assert res.failed == 2 and res.errors == {"crash: ValueError": 2}
+
+
 def test_dry_run_no_calls(tmp_path, capsys):
     fake = ScriptedOpenAI()
     res = run_experiment(episodic_spec(tmp_path), dry_run=True, client_factory=lambda t: fake)
