@@ -1,0 +1,12 @@
+{
+  "name": "agentsec-harness-viewer-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Dev-only node package for the viewer browser tests in tests/viewer/; the viewer itself has no dependencies.",
+  "scripts": {
+    "test:viewer": "node tests/viewer/browser.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}

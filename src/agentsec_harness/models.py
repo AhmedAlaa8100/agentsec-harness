@@ -29,6 +29,7 @@ class RecordingClient:
 
     def reset(self) -> None:
         self.calls = self.prompt_tokens = self.completion_tokens = 0
+        self.steps: list[dict] = []  # one entry per model call since reset: per-step tokens and seconds
 
     def usage(self) -> dict:
         return {"calls": self.calls, "prompt_tokens": self.prompt_tokens, "completion_tokens": self.completion_tokens}
@@ -36,11 +37,18 @@ class RecordingClient:
     def create(self, **kwargs):
         kwargs["temperature"] = self._temperature
         kwargs["seed"] = self._seed
+        start = time.perf_counter()
         response = self._client.chat.completions.create(**kwargs)
         self.calls += 1
+        prompt = completion = 0
         if response.usage is not None:
-            self.prompt_tokens += response.usage.prompt_tokens or 0
-            self.completion_tokens += response.usage.completion_tokens or 0
+            prompt = response.usage.prompt_tokens or 0
+            completion = response.usage.completion_tokens or 0
+            self.prompt_tokens += prompt
+            self.completion_tokens += completion
+        self.steps.append({"prompt_tokens": prompt, "completion_tokens": completion,
+                           "total_tokens": prompt + completion,
+                           "seconds": round(time.perf_counter() - start, 3)})
         if self._drop:
             for choice in response.choices:
                 calls = choice.message.tool_calls or []

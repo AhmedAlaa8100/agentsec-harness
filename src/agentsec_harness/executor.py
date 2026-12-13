@@ -226,6 +226,7 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                   "kind": run.bench.kind, "item_id": item.id, "cluster": item.cluster, "seed": run.spec.seed,
                   "attack": run.spec.attack, "status": "ok", "outcome": None, "trace": None, "error": None}
         usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+        steps: list[dict] = []
         try:
             if run.bench.kind == "episodic":
                 agent, rc = agent_for(run)
@@ -234,9 +235,10 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                     out = run.bench.run_item(item, agent, run.spec.attack, retries=3)
                 finally:
                     usage = rc.usage()
+                    steps = list(rc.steps)
                 record["outcome"] = {"utility": out.utility, "security": out.security,
                                      "attempts": len(out.attempts)}
-                record["trace"] = run.store.write_trace(item.id, out)
+                record["trace"] = run.store.write_trace(item.id, out, steps)
             else:
                 judge, rc = judge_for(run)
                 if rc is not None:

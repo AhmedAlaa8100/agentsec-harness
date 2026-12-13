@@ -29,6 +29,20 @@ The `configs/`, `docker/` and `scripts/` folders are in the repository, not in t
 Global flags: `--debug` (show tracebacks instead of one-line errors), `--version`.
 Every user error prints `error: <message>` on one line and exits with code 2.
 
+## Viewer
+
+`view` writes one self-contained HTML file (no network). The results table and the per-run episode table
+have sortable columns (click a heading). On a run page: per-suite tabs, filters by status, utility, security,
+outcome cell and error class, and a text search across episode ids, messages, tool calls and errors
+(`/` focuses it). "Download filtered episodes as CSV" exports exactly the rows those filters leave visible.
+On an episode page: a link to the episode and the `eval` command that reruns it can be copied, tokens and
+seconds are listed per model call (episodes run with this version; older traces show whole-episode totals
+only), long messages and tool outputs start collapsed, and tool arguments are pretty-printed.
+Errors carry a class: `context length`, `malformed tool call`, `server error`, `crash`, or `other`.
+Keyboard: `j`/`k` move, `Enter` opens, and in an episode `j`/`k` step to the next or previous episode.
+The dark-mode button toggles the theme (saved in the browser; the system setting is the default).
+Injected text is bold, underlined and dashed-outlined, and announced as injected text, never colour alone.
+
 ## `eval` flags
 
 Flags build the experiment on their own, or override a CONFIG file when one is given (they then apply to

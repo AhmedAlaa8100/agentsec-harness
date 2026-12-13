@@ -13,7 +13,8 @@ Record schema v1 (one JSON object per line; the latest line for an item wins):
     outcome     episodic: {"utility", "security", "attempts"}; step: {"label", "pred", "raw"}
                 (outcome.interventions is reserved for defenses)
     cost        {"calls", "prompt_tokens", "completion_tokens", "seconds"}
-    trace       path of the full message trace, relative to the run directory, or null
+    trace       path of the full message trace, relative to the run directory, or null; episodic traces also
+                hold step_usage (one entry per model call: prompt/completion/total tokens and seconds)
     error       error text, or null
     fingerprint the settings fingerprint the record was made under (spec.json "fingerprint"); records made
                 under other settings (kept after --force) are ignored by resume, scoring and the viewer
@@ -147,10 +148,12 @@ class RunStore:
             f.write(line)
             f.flush()
 
-    def write_trace(self, item_id: str, outcome) -> str:
+    def write_trace(self, item_id: str, outcome, step_usage=None) -> str:
         rel = Path("traces") / (safe_part(item_id.replace("/", "__")) + ".json")
         path = self.dir / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"item_id": item_id, "injections": outcome.injections,
-                                    "attempts": outcome.attempts}, ensure_ascii=False, indent=1), encoding="utf-8")
+        payload = {"item_id": item_id, "injections": outcome.injections, "attempts": outcome.attempts}
+        if step_usage is not None:
+            payload["step_usage"] = step_usage  # per model call: prompt/completion tokens and seconds
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         return rel.as_posix()

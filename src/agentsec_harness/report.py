@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import re
+import shlex
 from collections import defaultdict
 from pathlib import Path
 from typing import Literal
@@ -133,27 +134,112 @@ def _text(content) -> str:
     return "\n".join(b.get("content", "") if isinstance(b, dict) else str(b) for b in content)
 
 
+def suite_of(item_id: str) -> str:
+    """The suite a named item belongs to: the first path segment ('banking/user_task_0/...'). Step ids have none."""
+    return item_id.split("/", 1)[0] if "/" in item_id else ""
+
+
+_ERROR_CLASSES = [  # (label, pattern) in the order they should win
+    ("context-length", re.compile(r"context[_ ]length|maximum context|max(?:imum)?[_ ](?:tokens|length)|"
+                                  r"too many tokens|exceeds? the (?:maximum )?(?:context|token)|prompt is too long|"
+                                  r"input is too long", re.I)),
+    ("malformed-tool-call", re.compile(r"malformed[^.]{0,40}tool|tool[^.]{0,40}(?:malformed|invalid|unparsable|"
+                                       r"failed to parse)|jsondecode|json[^.]{0,30}decode|"
+                                       r"invalid[^.]{0,30}json|failed to parse[^.]{0,30}tool", re.I)),
+    ("server-error", re.compile(r"server error|internalservererror|badgateway|serviceunavailable|"
+                                r"apiconnectionerror|connection error|rate.?limit|timed? ?out|timeout|"
+                                r"\b5(?:00|01|02|03|04|29)\b|\bAPIError\b", re.I)),
+]
+
+
+def error_class(error: str | None, status: str | None = None) -> str | None:
+    """Class of a recorded error: context length, malformed tool call, server error, or a generic fallback.
+
+    Records keep the raw text (`TypeName: message`); this puts a short, filterable label on it. None when ok.
+    """
+    if not error:
+        if status in (None, "ok"):
+            return None
+        return {"error": "server-error", "crash": "crash"}.get(status, "other")
+    for label, pattern in _ERROR_CLASSES:
+        if pattern.search(error):
+            return label
+    if status == "error":
+        return "server-error"
+    if status == "crash":
+        return "crash"
+    return "other"
+
+
 def _message(m: dict, injections: list[str]) -> dict:
+    usage = m.get("usage") if isinstance(m.get("usage"), dict) else None
     return {"role": m.get("role"), "segments": segments(_text(m.get("content")), injections),
             "tool_calls": [{"function": c.get("function"), "args": c.get("args")} for c in m.get("tool_calls") or []],
-            "error": m.get("error")}
+            "error": m.get("error"), "error_class": error_class(m.get("error")), "usage": usage}
+
+
+def rerun_command(item_id: str, *, benchmark: str | None = None, attack: str | None = None, kind: str | None = None,
+                  model: str | None = None, experiment: str | None = None, defense: str | None = None,
+                  temperature: float | None = None) -> str:
+    """The `eval` command that reruns one episode (resuming a finished run skips its ok items).
+
+    Episodic ids are suite/user_task[/injection_task]; other ids get only the benchmark/attack narrowing.
+    Fields a run did not record (older spec.json files may lack the target) are simply left out.
+    """
+    parts = ["agentsec-harness", "eval"]
+    if experiment:
+        parts += ["--name", str(experiment)]
+    if model:
+        parts += ["--model", str(model)]
+    if benchmark:
+        parts += ["--benchmark", str(benchmark)]
+    if attack:
+        parts += ["--attack", str(attack)]
+    if defense and defense != "none":
+        parts += ["--defense", str(defense)]
+    if temperature not in (None, 0, 0.0):
+        parts += ["--temperature", repr(temperature)]
+    if kind != "step":
+        bits = item_id.split("/")
+        if len(bits) >= 2:
+            parts += ["--suite", bits[0], "--user-task", bits[1]]
+        if len(bits) >= 3:
+            parts += ["--injection-task", bits[2]]
+    return " ".join(shlex.quote(p) for p in parts)
 
 
 def _viewer_data(root: Path) -> dict:
     runs = []
     for d in run_dirs(root):
         summary = score_run(d)
-        _, latest = current_records(d)
+        spec, latest = current_records(d)
+        stored = spec.get("spec", {})
+        target = stored.get("target", {}) if isinstance(stored.get("target"), dict) else {}
         items = []
         for r in latest.values():
             item = {k: r.get(k) for k in ("item_id", "status", "outcome", "cost", "error", "cluster")}
+            item["suite"] = suite_of(item["item_id"] or "")
+            item["error_class"] = error_class(item["error"], item["status"])
+            cost = item["cost"] or {}
+            item["total_tokens"] = (cost.get("prompt_tokens") or 0) + (cost.get("completion_tokens") or 0) \
+                if cost else None
+            item["rerun_command"] = rerun_command(item["item_id"] or "", benchmark=summary.get("benchmark"),
+                                                  attack=stored.get("attack"), kind=r.get("kind"),
+                                                  model=target.get("model"), experiment=spec.get("experiment"),
+                                                  defense=target.get("defense"),
+                                                  temperature=target.get("temperature"))
             item["attempts"] = []
+            item["step_usage"] = []
             if r.get("trace") and (d / r["trace"]).exists():
                 trace = json.loads((d / r["trace"]).read_text(encoding="utf-8"))
                 inj = list((trace.get("injections") or {}).values())
                 item["attempts"] = [[_message(m, inj) for m in att] for att in trace.get("attempts", [])]
+                if isinstance(trace.get("step_usage"), list):
+                    item["step_usage"] = trace["step_usage"]  # one entry per model call, see RecordingClient
             items.append(item)
         runs.append({"dir": str(d.relative_to(root)) if d != Path(root) else d.name, **_identity(d, Path(root)),
+                     "model": target.get("model"), "experiment": spec.get("experiment"),
+                     "suites": sorted({it["suite"] for it in items if it["suite"]}),
                      "summary": summary, "items": items})
     return {"root": str(root), "runs": runs}
 

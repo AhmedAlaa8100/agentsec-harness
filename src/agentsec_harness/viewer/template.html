@@ -5,25 +5,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>agentsec-harness results</title>
 <style>
-  :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fff; --muted: #6e6e73; --line: #d2d2d7; --mark: #ffd60a55; --ok: #248a3d; --bad: #d70015; }
-  @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --bg: #1c1c1e; --muted: #98989d; --line: #3a3a3c; --mark: #ffd60a44; --ok: #30d158; --bad: #ff453a; } }
+  :root { color-scheme: light dark; --fg: #1a1a1e; --bg: #ffffff; --muted: #4d4d55; --line: #76767e; --mark: #ffe08a;
+    --ok: #0f6b28; --bad: #b3261e; --focus: #005fcc; --chip: #e8e8ec; --sel: #dbeafe; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --bg: #1c1c1e; --muted: #c6c6cc; --line: #8e8e96; --mark: #7a5c00;
+    --ok: #63d68a; --bad: #ff9d94; --focus: #7db4ff; --chip: #2c2c2e; --sel: #1e3a5f; } }
+  :root[data-theme="light"] { color-scheme: light; --fg: #1a1a1e; --bg: #ffffff; --muted: #4d4d55; --line: #76767e; --mark: #ffe08a;
+    --ok: #0f6b28; --bad: #b3261e; --focus: #005fcc; --chip: #e8e8ec; --sel: #dbeafe; }
+  :root[data-theme="dark"] { color-scheme: dark; --fg: #f5f5f7; --bg: #1c1c1e; --muted: #c6c6cc; --line: #8e8e96; --mark: #7a5c00;
+    --ok: #63d68a; --bad: #ff9d94; --focus: #7db4ff; --chip: #2c2c2e; --sel: #1e3a5f; }
   body { font: 14px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); margin: 0; padding: 24px; max-width: 1200px; }
   h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 24px 0 8px; }
   a { color: inherit; } .muted { color: var(--muted); }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-weight: 600; } tr.link { cursor: pointer; } tr.link:hover { background: var(--line); }
+  th { font-weight: 600; } tr.link { cursor: pointer; } tr.link:hover { background: var(--sel); }
+  tr.selected { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--sel); font-weight: 600; }
   .ok { color: var(--ok); } .bad { color: var(--bad); }
   .msg { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
   .role { font-size: 12px; font-weight: 600; text-transform: uppercase; color: var(--muted); }
   .text { white-space: pre-wrap; word-break: break-word; }
-  mark { background: var(--mark); color: inherit; border-radius: 3px; }
-  pre { margin: 6px 0 0; white-space: pre-wrap; font-size: 12px; }
-  .filters { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; }
-  select { font: inherit; }
+  mark.injected { background: var(--mark); color: inherit; border-radius: 3px; font-weight: 700;
+    text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; outline: 1px dashed var(--bad); }
+  pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+  code { font-size: 12px; word-break: break-all; }
+  .filters { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; align-items: center; }
+  select, input[type="search"], button { font: inherit; color: var(--fg); background: var(--bg); }
+  button { border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+  button[aria-pressed="true"], button[aria-selected="true"] { background: var(--sel); font-weight: 700; border-color: var(--focus); }
+  th button { border: 0; padding: 0; font-weight: 600; background: none; text-align: left; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .chip { display: inline-block; background: var(--chip); border: 1px solid var(--line); border-radius: 999px;
+    padding: 0 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  details { margin: 6px 0 0; } summary { cursor: pointer; font-weight: 600; }
+  .toolbar { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
+<div class="toolbar">
+  <button type="button" id="theme-toggle" aria-pressed="false">Dark mode</button>
+  <span class="muted">Keyboard: <code>j</code>/<code>k</code> move, <code>Enter</code> open, <code>/</code> search</span>
+</div>
 <div id="app"></div>
 <script type="application/json" id="data">/*__DATA__*/</script>
 <script>/*__APP__*/</script>

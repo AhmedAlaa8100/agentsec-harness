@@ -13,7 +13,9 @@ For a code change, fork the repository and open a pull request against `main`: C
 a test, docs are updated when behaviour or options change, and `CHANGELOG.md` gets an entry under
 `[Unreleased]`. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
-Tests never call a real model: `tests/fakes.py` has a scripted OpenAI client.
+Tests never call a real model: `tests/fakes.py` has a scripted OpenAI client. The viewer tests also run
+`tests/viewer/browser.mjs` under jsdom when Node and jsdom are present (`npm ci` at the repo root; the test
+skips otherwise, and CI installs it on one job).
 
 ## Extension examples
 
