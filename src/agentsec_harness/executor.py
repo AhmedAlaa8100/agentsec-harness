@@ -21,6 +21,7 @@ from agentsec_harness.benchmarks.base import Item
 from agentsec_harness.errors import ConfigError
 from agentsec_harness.models import RecordingClient, safe_name, wait_for_server
 from agentsec_harness.registry import ATTACKS, BENCHMARKS, DEFENSES, JUDGES
+from agentsec_harness.report import error_class
 from agentsec_harness.spec import ExperimentSpec, RunSpec, Target, expand
 from agentsec_harness.store import SCHEMA, RunStore, read_records
 
@@ -114,16 +115,6 @@ def _needs_server(run: _Run) -> bool:
 def _fmt_secs(s: float) -> str:
     s = int(s)
     return f"{s // 3600}h{s % 3600 // 60:02d}m" if s >= 3600 else f"{s // 60}m{s % 60:02d}s"
-
-
-def error_class(status: str | None, error: str | None) -> str:
-    """One bucket for a failed item: 'error: APIConnectionError', 'crash: ValueError', or 'missing'."""
-    if status is None:
-        return "missing (no record)"
-    if not error:
-        return status
-    head = error.split(":", 1)[0].strip()
-    return f"{status}: {head}" if head and " " not in head else status
 
 
 class _StdoutToFile:
@@ -221,23 +212,30 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
 
     root = Path(spec.out) / spec.name
     runs = []
+    requested_ids: list[str] = []
+    matched_ids: set[str] = set()
     for rs, bench in zip(run_specs, benches, strict=True):
         if bench.kind == "step":
             items = bench.items(rs.benchmark, offline=offline)
         else:
             items = bench.items(rs.benchmark, rs.attack)
         if rs.benchmark.item_ids is not None:
-            known = {i.id for i in items}
-            missing = [x for x in rs.benchmark.item_ids if x not in known]
-            if missing:
-                raise ConfigError(f"benchmarks.item_ids: unknown item id(s) {missing} for benchmark "
-                                  f"{rs.benchmark.name} (check --item / --task, or item_ids in the config)")
+            for x in rs.benchmark.item_ids:
+                if x not in requested_ids:
+                    requested_ids.append(x)
             wanted = set(rs.benchmark.item_ids)
             items = [i for i in items if i.id in wanted]
+            matched_ids.update(i.id for i in items)
+            if not items:
+                continue  # a valid id in another attack or benchmark leaves this run empty
         selected = len(items)
         if limit is not None:
             items = items[:limit]
         runs.append(_Run(rs, bench, RunStore(root, rs), items, selected))
+    missing = [x for x in requested_ids if x not in matched_ids]
+    if missing:
+        raise ConfigError(f"benchmarks.item_ids: unknown item id(s) {missing} "
+                          f"(check --item / --task, or item_ids in the config)")
 
     total = sum(len(r.items) for r in runs)
     counts = {r.spec.run_id: len(r.items) for r in runs}
@@ -376,7 +374,7 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
             ok += status == "ok"
             failed += status is not None and status != "ok"
             if status is not None and status != "ok":
-                errors[error_class(status, rec.get("error"))] += 1
+                errors[error_class(rec.get("error"), status) or status] += 1
             elif status is None:
-                errors[error_class(None, None)] += 1
+                errors["missing (no record)"] += 1
     return ExperimentResult([r.store.dir for r in runs], total, ok, failed, counts, dict(errors))

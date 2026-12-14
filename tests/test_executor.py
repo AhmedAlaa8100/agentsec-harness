@@ -145,7 +145,7 @@ def test_stdout_captured_to_run_dir_and_errors_counted(tmp_path, cache_root, mon
     assert "RAW TOOL OUTPUT" not in out.out and "RAW TOOL OUTPUT" not in out.err
     log = tmp_path / "runs" / "exp" / "agentdojo-output.log"
     assert "RAW TOOL OUTPUT" in log.read_text(encoding="utf-8")
-    assert res.failed == 2 and res.errors == {"crash: ValueError": 2}
+    assert res.failed == 2 and res.errors == {"crash": 2}
 
 
 def test_dry_run_no_calls(tmp_path, capsys):
@@ -168,3 +168,45 @@ def test_dry_run_estimates_runs_with_data_and_names_the_rest(tmp_path, capsys):
     line = [x for x in capsys.readouterr().err.splitlines() if x.startswith("total ")][0]
     assert "about " in line and "for 1 item" in line, line
     assert "2 items not estimated yet (u/agentdojo)" in line, line
+
+
+def test_item_filter_spans_attacks_and_benchmarks(tmp_path, cache_root, monkeypatch):
+    from agentsec_harness.errors import ConfigError
+
+    plant_tsbench({"T1": [0]}, monkeypatch)
+    spec = ExperimentSpec(
+        name="exp", out=tmp_path / "runs", workers=1,
+        targets=[Target(name="t", model="Qwen/Qwen3-8B")],
+        benchmarks=[
+            BenchmarkSel(name="agentdojo", attacks=["none", "important_instructions"], suites=["banking"],
+                         item_ids=["banking/user_task_0/injection_task_0"]),
+            BenchmarkSel(name="tsbench-agentdojo", attacks=["none"],
+                         item_ids=["banking/user_task_0/injection_task_0"]),
+        ],
+    )
+    res = run_experiment(spec, dry_run=True, client_factory=lambda t: ScriptedOpenAI())
+    assert res.items == 1 and list(res.counts) == ["t/agentdojo/important_instructions/seed0"]
+
+    for b in spec.benchmarks:
+        b.item_ids = ["banking/user_task_0/no_such_task"]
+    with pytest.raises(ConfigError, match=r"benchmarks\.item_ids"):
+        run_experiment(spec, dry_run=True, client_factory=lambda t: ScriptedOpenAI())
+
+
+def test_failure_buckets_use_shared_error_class(tmp_path, cache_root, monkeypatch):
+    plant_tsbench({"A": [0, 1]}, monkeypatch)
+    mod = types.ModuleType("ctx_guard")
+
+    def fail(item):
+        req = httpx.Request("POST", "http://x")
+        raise openai.BadRequestError(
+            "maximum context length exceeded",
+            response=httpx.Response(400, request=req),
+            body=None,
+        )
+
+    mod.judge = fail
+    sys.modules["ctx_guard"] = mod
+    spec = step_spec(tmp_path, judge="ctx_guard:judge", workers=1)
+    res = run_experiment(spec)
+    assert res.errors == {"context-length": 2}

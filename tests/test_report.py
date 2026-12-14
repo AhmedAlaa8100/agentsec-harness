@@ -58,8 +58,8 @@ def test_episodes_csv(tmp_path):
     assert lines[0].startswith("target,benchmark,attack,seed,item_id,cluster,status,utility,security")
     assert len(lines) == 11  # header + 10 episodes
     assert "banking/user_task_0" in text and ",ok,True" in text
-    assert failure_summary({"crash: ValueError": 2, "error: APIConnectionError": 1}).splitlines() == [
-        "failed items by error class:", "  2 crash: ValueError", "  1 error: APIConnectionError"]
+    assert failure_summary({"context-length": 2, "server-error": 1}).splitlines() == [
+        "failed items by error class:", "  2 context-length", "  1 server-error"]
     assert failure_summary({}) == ""
 
 

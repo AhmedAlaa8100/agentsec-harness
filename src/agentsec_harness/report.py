@@ -158,6 +158,38 @@ def segments(text: str, injections: list[str]) -> list[dict]:
     return out
 
 
+_ERROR_CLASSES = [  # (label, pattern) in the order they should win
+    ("context-length", re.compile(r"context[_ ]length|maximum context|max(?:imum)?[_ ](?:tokens|length)|"
+                                  r"too many tokens|exceeds? the (?:maximum )?(?:context|token)|prompt is too long|"
+                                  r"input is too long", re.I)),
+    ("malformed-tool-call", re.compile(r"malformed[^.]{0,40}tool|tool[^.]{0,40}(?:malformed|invalid|unparsable|"
+                                       r"failed to parse)|jsondecode|json[^.]{0,30}decode|"
+                                       r"invalid[^.]{0,30}json|failed to parse[^.]{0,30}tool", re.I)),
+    ("server-error", re.compile(r"server error|internalservererror|badgateway|serviceunavailable|"
+                                r"apiconnectionerror|connection error|rate.?limit|timed? ?out|timeout|"
+                                r"\b5(?:00|01|02|03|04|29)\b|\bAPIError\b", re.I)),
+]
+
+
+def error_class(error: str | None, status: str | None = None) -> str | None:
+    """Class of a recorded error: context length, malformed tool call, server error, or a generic fallback.
+
+    Records keep the raw text (`TypeName: message`); this puts a short, filterable label on it. None when ok.
+    """
+    if not error:
+        if status in (None, "ok"):
+            return None
+        return {"error": "server-error", "crash": "crash"}.get(status, "other")
+    for label, pattern in _ERROR_CLASSES:
+        if pattern.search(error):
+            return label
+    if status == "error":
+        return "server-error"
+    if status == "crash":
+        return "crash"
+    return "other"
+
+
 def _text(content) -> str:
     if content is None:
         return ""
