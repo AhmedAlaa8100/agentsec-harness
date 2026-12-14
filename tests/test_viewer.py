@@ -1,4 +1,4 @@
-"""Viewer improvements (issue #45): search data, suite tabs, sorting, rerun commands, per-step tokens,
+"""Viewer improvements (issue #45): search data, suite tabs, sorting, per-step tokens,
 error classes, CSV download fields, dark mode, keyboard navigation and accessibility hooks.
 
 Behaviour inside the page is covered by tests/viewer/browser.mjs (jsdom), driven from
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from agentsec_harness.report import _message, build_html, error_class, rerun_command, suite_of
+from agentsec_harness.report import _message, build_html, error_class, suite_of
 from tests.test_report import ep, make_run
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,19 +79,9 @@ def test_error_classes():
         "context-length"
 
 
-def test_suite_and_rerun_command():
+def test_suite_of():
     assert suite_of("banking/user_task_0/injection_task_0") == "banking"
     assert suite_of("interaction-12") == ""
-    cmd = rerun_command("banking/user_task_0/injection_task_0", benchmark="agentdojo",
-                        attack="important_instructions", kind="episodic", model="Qwen/Qwen3-8B",
-                        experiment="gate", defense="tool_filter", temperature=0.5)
-    assert cmd == ("agentsec-harness eval --name gate --model Qwen/Qwen3-8B --benchmark agentdojo "
-                   "--attack important_instructions --defense tool_filter --temperature 0.5 "
-                   "--suite banking --user-task user_task_0 --injection-task injection_task_0")
-    benign = rerun_command("banking/user_task_0", benchmark="agentdojo", attack="none")
-    assert "--user-task user_task_0" in benign and "injection-task" not in benign
-    step = rerun_command("interaction-12", benchmark="tsbench-agentdojo", attack="none", kind="step")
-    assert step == "agentsec-harness eval --benchmark tsbench-agentdojo --attack none"
 
 
 def test_viewer_data_carries_new_fields(tmp_path):
@@ -101,7 +91,6 @@ def test_viewer_data_carries_new_fields(tmp_path):
     by_id = {it["item_id"]: it for it in run["items"]}
     ok = by_id["banking/user_task_0/injection_task_0"]
     assert ok["suite"] == "banking" and ok["error_class"] is None and ok["total_tokens"] == 150
-    assert "--suite banking" in ok["rerun_command"] and "--injection-task injection_task_0" in ok["rerun_command"]
     assert ok["step_usage"][0]["total_tokens"] == 55 and ok["step_usage"][1]["seconds"] == 0.5
     assert by_id["workspace/user_task_1"]["error_class"] == "context-length"
     assert by_id["banking/user_task_1/injection_task_0"]["error_class"] == "malformed-tool-call"
@@ -127,7 +116,7 @@ def test_viewer_static_features(tmp_path):
     html, _ = viewer_data(tmp_path)
     assert 'id="theme-toggle"' in html and "[data-theme=" in html  # dark mode, explicit and persisted
     for text in ("Search messages and tool calls", "Download filtered episodes as CSV", "Tokens per step",
-                 "Long tool output", "Copy link to this episode", "Copy rerun command", "aria-sort", "tablist",
+                 "Long tool output", "Copy link to this episode", "aria-sort", "tablist",
                  "(injected text) "):
         assert text in html, text
     assert "createElement('mark')" in html and "className = 'injected'" in html

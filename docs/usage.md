@@ -35,7 +35,7 @@ Every user error prints `error: <message>` on one line and exits with code 2.
 have sortable columns (click a heading). On a run page: per-suite tabs, filters by status, utility, security,
 outcome cell and error class, and a text search across episode ids, messages, tool calls and errors
 (`/` focuses it). "Download filtered episodes as CSV" exports exactly the rows those filters leave visible.
-On an episode page: a link to the episode and the `eval` command that reruns it can be copied, tokens and
+On an episode page: a link to the episode can be copied, tokens and
 seconds are listed per model call (episodes run with this version; older traces show whole-episode totals
 only), long messages and tool outputs start collapsed, and tool arguments are pretty-printed.
 Errors carry a class: `context length`, `malformed tool call`, `server error`, `crash`, or `other`.

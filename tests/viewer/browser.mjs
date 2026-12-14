@@ -114,11 +114,6 @@ await tick();
 check('Enter opens the selected episode', window.location.hash.includes('#/item/0/') &&
   document.querySelector('#app h1').textContent.includes('banking/user_task_0'), window.location.hash);
 
-const rerun = document.querySelector('#app code');
-check('rerun command names suite and tasks', !!rerun && rerun.textContent.includes('--suite banking') &&
-  rerun.textContent.includes('--user-task user_task_0') && rerun.textContent.includes('--injection-task injection_task_0') &&
-  rerun.textContent.includes('--model Qwen/Qwen3-8B'), rerun ? rerun.textContent : '');
-
 let copied = null;
 try {
   Object.defineProperty(window.navigator, 'clipboard', {configurable: true,
@@ -127,9 +122,6 @@ try {
 buttonsByText('Copy link')[0].click();
 await tick();
 check('copy link copies the episode URL', copied === 'http://localhost/view.html#/item/0/0', String(copied));
-buttonsByText('Copy rerun')[0].click();
-await tick();
-check('copy rerun copies the command', !!copied && copied.startsWith('agentsec-harness eval'), String(copied));
 
 check('long tool output is collapsed in details', (() => {
   const d = document.querySelector('#app details');

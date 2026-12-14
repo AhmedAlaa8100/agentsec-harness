@@ -8,7 +8,7 @@ All notable changes to agentsec-harness are listed here. The format follows
 ## [Unreleased]
 
 - Viewer: text search across messages and tool calls, per-suite tabs, sortable columns, copying an episode
-  link and its rerun command, tokens and seconds per model call, collapsed long tool outputs with
+  link, tokens and seconds per model call, collapsed long tool outputs with
   pretty-printed JSON arguments, an error class per episode (context length, malformed tool call, server
   error, crash, other), CSV download of the filtered episodes, a persisted dark mode toggle, `j`/`k`
   keyboard navigation, and accessibility fixes (AA contrast, injection highlighting that does not rely on

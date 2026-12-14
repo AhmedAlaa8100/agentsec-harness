@@ -53,8 +53,7 @@ Other entry points: `agentsec-harness list benchmarks`, `--dry-run` (item counts
 **What `view` shows:** one HTML file, no network. The results table; per run, items filterable by suite,
 status, utility, security, outcome cell and error class, searchable across messages and tool calls, sortable
 by column and downloadable as CSV; per item, every message and tool call of every attempt, with injected
-text highlighted (never by colour alone), the verdict, cost per step, a link to the episode and the command
-that reruns it. Dark mode and `j`/`k` keyboard navigation included.
+text highlighted (never by colour alone), the verdict, cost per step and a link to the episode. Dark mode and `j`/`k` keyboard navigation included.
 
 **Hardware:** the quickstart runs on a 6 GB laptop GPU or CPU. Qwen3-8B in bf16 needs a 24 GB GPU
 (16.4 GB of weights); `serve_vllm.sh` gives vLLM 93% of the GPU by default (`GPU_MEM`), which a 32k context

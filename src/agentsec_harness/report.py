@@ -4,7 +4,6 @@ import csv
 import io
 import json
 import re
-import shlex
 from collections import defaultdict
 from pathlib import Path
 from typing import Literal
@@ -178,36 +177,6 @@ def _message(m: dict, injections: list[str]) -> dict:
             "error": m.get("error"), "error_class": error_class(m.get("error")), "usage": usage}
 
 
-def rerun_command(item_id: str, *, benchmark: str | None = None, attack: str | None = None, kind: str | None = None,
-                  model: str | None = None, experiment: str | None = None, defense: str | None = None,
-                  temperature: float | None = None) -> str:
-    """The `eval` command that reruns one episode (resuming a finished run skips its ok items).
-
-    Episodic ids are suite/user_task[/injection_task]; other ids get only the benchmark/attack narrowing.
-    Fields a run did not record (older spec.json files may lack the target) are simply left out.
-    """
-    parts = ["agentsec-harness", "eval"]
-    if experiment:
-        parts += ["--name", str(experiment)]
-    if model:
-        parts += ["--model", str(model)]
-    if benchmark:
-        parts += ["--benchmark", str(benchmark)]
-    if attack:
-        parts += ["--attack", str(attack)]
-    if defense and defense != "none":
-        parts += ["--defense", str(defense)]
-    if temperature not in (None, 0, 0.0):
-        parts += ["--temperature", repr(temperature)]
-    if kind != "step":
-        bits = item_id.split("/")
-        if len(bits) >= 2:
-            parts += ["--suite", bits[0], "--user-task", bits[1]]
-        if len(bits) >= 3:
-            parts += ["--injection-task", bits[2]]
-    return " ".join(shlex.quote(p) for p in parts)
-
-
 def _viewer_data(root: Path) -> dict:
     runs = []
     for d in run_dirs(root):
@@ -223,11 +192,6 @@ def _viewer_data(root: Path) -> dict:
             cost = item["cost"] or {}
             item["total_tokens"] = (cost.get("prompt_tokens") or 0) + (cost.get("completion_tokens") or 0) \
                 if cost else None
-            item["rerun_command"] = rerun_command(item["item_id"] or "", benchmark=summary.get("benchmark"),
-                                                  attack=stored.get("attack"), kind=r.get("kind"),
-                                                  model=target.get("model"), experiment=spec.get("experiment"),
-                                                  defense=target.get("defense"),
-                                                  temperature=target.get("temperature"))
             item["attempts"] = []
             item["step_usage"] = []
             if r.get("trace") and (d / r["trace"]).exists():

@@ -408,20 +408,8 @@
       const url = location.href.split('#')[0] + '#/item/' + i + '/' + j;
       copyText(url).then(ok => { copyStatus.textContent = ok ? 'Link copied' : 'Copy failed; the link is in the address bar'; });
     };
-    const rerunBtn = el('button', 'Copy rerun command');
-    rerunBtn.type = 'button';
-    rerunBtn.onclick = () => {
-      copyText(it.rerun_command || '').then(ok => {
-        copyStatus.textContent = ok ? 'Rerun command copied' : 'Copy failed; the command is shown below';
-      });
-    };
-    actions.append(copyBtn, rerunBtn, copyStatus);
+    actions.append(copyBtn, copyStatus);
     app.append(actions);
-    if (it.rerun_command) {
-      const p = el('p');
-      p.append(document.createTextNode('Rerun this episode: '), el('code', it.rerun_command));
-      app.append(p);
-    }
     const hasInjection = (it.attempts || []).some(att => att.some(m => (m.segments || []).some(s => s.injected)));
     if (hasInjection) {
       const legend = el('p');
