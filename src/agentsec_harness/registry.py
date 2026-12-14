@@ -98,8 +98,9 @@ _register_agentdojo()
 
 def _register_guards() -> None:
     from agentsec_harness.guards.stepguard import StepGuard
+    from agentsec_harness.guards.tsguard import TSGuard
 
-    for cls in (StepGuard,):
+    for cls in (TSGuard, StepGuard):
         JUDGES.register(cls.name, cls, cls.description)
 
 
