@@ -7,6 +7,22 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
+- Built-in guard judges for step benchmarks: `judge = "ts-guard"` (TS-Guard, with ToolSafe's own template and
+  combined three-tag rule in strict mode; the template is downloaded on first use, hash-pinned, because ToolSafe's
+  repository has no licence) and `judge = "stepguard"` (StepGuard, with its released step prompt and parser).
+- Step records from guard judges carry `score` (probability of unsafe, from logprobs), `rating` (the guard's own
+  labels) and `score_bound`; the step summary counts `scored` items. Record schema stays v1.
+- `GuardProfile`: a public interface for guard-model judges, as built-ins or plugins, with the target's server,
+  forced temperature and seed, token counting and re-asks on unparsable replies. Function judges work as before.
+- `scripts/serve_vllm.sh` takes `GUARD=ts-guard` or `GUARD=stepguard` (pinned revisions, ports 8001 and 8002) and
+  `PRINT_ONLY=1`; `docker/compose.yaml` has `tsguard` and `stepguard` services under profiles of the same names.
+- `configs/repro-tsguard.toml` and `configs/repro-stepguard.toml` reproduce each paper's TS-Bench numbers, which
+  they list.
+- `eval` warns when a target's model is not listed by its server.
+- `agentsec-harness data fetch ts-guard` fetches the TS-Guard prompt file ahead of an offline run.
+
 ## [1.0.1] - 2026-12-14
 
 - `scripts/serve_vllm.sh` and `scripts/quickstart.sh` are executable after a clone (#6).
