@@ -154,3 +154,21 @@ def test_data_fetch_ts_guard(planted, capsys):
 
     assert main(["data", "fetch", "ts-guard"]) == 0
     assert "ok ts-guard:" in capsys.readouterr().out
+
+
+def test_offline_run_without_template_fails_once_before_any_item(tmp_path, cache_root, monkeypatch):
+    from agentsec_harness import executor as ex
+    from agentsec_harness.spec import BenchmarkSel, ExperimentSpec
+    from tests.fakes import plant_tsbench
+
+    tsguard._TEMPLATE.clear()
+    plant_tsbench({"A": [0, 1]}, monkeypatch)
+    monkeypatch.setattr(tsguard, "fetch", lambda *a, offline=False, **kw: (_ for _ in ()).throw(
+        DataError("not in the cache and --offline forbids downloading it") if offline else AssertionError("download")))
+    fake = ScriptedOpenAI()
+    spec = ExperimentSpec(name="exp", out=tmp_path / "runs", workers=2,
+                          targets=[Target(name="t", model="MurrayTom/TS-Guard", judge="ts-guard")],
+                          benchmarks=[BenchmarkSel(name="tsbench-agentdojo")])
+    with pytest.raises(DataError, match="agentsec-harness data fetch ts-guard"):
+        ex.run_experiment(spec, offline=True, client_factory=lambda t: fake)
+    assert fake.calls == []

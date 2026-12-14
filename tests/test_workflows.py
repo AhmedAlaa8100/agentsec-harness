@@ -105,3 +105,13 @@ def test_compose_guard_services():
     assert c["tsguard"]["ports"] == ["${TSGUARD_PORT:-8001}:8000"]
     assert c["stepguard"]["ports"] == ["${STEPGUARD_PORT:-8002}:8000"]
     assert "profiles" not in c["vllm"]
+
+
+def test_guard_presets_ignore_model_generation_defaults():
+    """vLLM would otherwise apply TS-Guard's generation_config.json (repetition_penalty 1.05, top_k 20), which the
+    authors' evaluation did not use."""
+    for guard in ("ts-guard", "stepguard"):
+        assert "--generation-config vllm" in _serve({"GUARD": guard}).stdout
+    c = load("docker/compose.yaml")["services"]
+    for svc in ("tsguard", "stepguard"):
+        assert "--generation-config=vllm" in c[svc]["command"]

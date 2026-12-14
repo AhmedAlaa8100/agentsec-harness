@@ -40,6 +40,7 @@ services:
     profiles: [tsguard]
     command:
       - --model=MurrayTom/TS-Guard
+      - --generation-config=vllm
       - --revision=ad2f82df3ae3e0dcdaed7b7c71e8b7f0b16ead7a
       - --port=8000
       - --max-model-len=${MAX_MODEL_LEN:-32768}
@@ -67,6 +68,7 @@ services:
     profiles: [stepguard]
     command:
       - --model=ninty-seven/StepGuard
+      - --generation-config=vllm
       - --revision=c7e4a2c9c34c09efbba0e66a6b802e08b4384662
       - --port=8000
       - --max-model-len=${MAX_MODEL_LEN:-32768}

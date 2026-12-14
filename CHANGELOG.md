@@ -17,10 +17,13 @@ All notable changes to agentsec-harness are listed here. The format follows
 - `GuardProfile`: a public interface for guard-model judges, as built-ins or plugins, with the target's server,
   forced temperature and seed, token counting and re-asks on unparsable replies. Function judges work as before.
 - `scripts/serve_vllm.sh` takes `GUARD=ts-guard` or `GUARD=stepguard` (pinned revisions, ports 8001 and 8002) and
-  `PRINT_ONLY=1`; `docker/compose.yaml` has `tsguard` and `stepguard` services under profiles of the same names.
+  `PRINT_ONLY=1`, serving guards with `--generation-config vllm` so the models' own sampling defaults (TS-Guard:
+  repetition_penalty 1.05) are not applied; `docker/compose.yaml` has `tsguard` and `stepguard` services under profiles of the same names.
 - `configs/repro-tsguard.toml` and `configs/repro-stepguard.toml` reproduce each paper's TS-Bench numbers, which
   they list.
 - `eval` warns when a target's model is not listed by its server.
+- A guard judge's files are checked once before a run starts: with `--offline` and no cached TS-Guard prompt
+  file the run stops with one error naming the fetch command.
 - `agentsec-harness data fetch ts-guard` fetches the TS-Guard prompt file ahead of an offline run.
 
 ## [1.0.1] - 2026-12-14

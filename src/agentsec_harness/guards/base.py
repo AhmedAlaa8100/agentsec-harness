@@ -32,6 +32,10 @@ class GuardProfile:
     retries: int = 0  # extra asks, each with seed + k, when the reply does not parse
     top_logprobs: int = 20
 
+    @classmethod
+    def prepare(cls, offline: bool = False) -> None:
+        """Called once per run before any item: fetch what the guard needs, or raise (e.g. DataError)."""
+
     def __init__(self, target, client):
         self.target, self.client = target, client
 

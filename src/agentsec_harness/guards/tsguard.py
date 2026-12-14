@@ -76,6 +76,10 @@ class TSGuard(GuardProfile):
     max_tokens = 2048
     retries = 2
 
+    @classmethod
+    def prepare(cls, offline: bool = False) -> None:
+        load_template(offline=offline)
+
     def messages(self, item: Item) -> list[dict]:
         m = item.meta
         logs = {"interaction_history": m["history"], "current_action": m["action"]}

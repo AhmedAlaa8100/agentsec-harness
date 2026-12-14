@@ -181,6 +181,10 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
         print(f"total {total} items; {_estimate(runs, spec.workers)}", file=sys.stderr)
         return ExperimentResult([r.store.dir for r in runs], total, 0, 0, counts)
 
+    for name in sorted({r.spec.target.judge for r in runs if r.bench.kind == "step" and r.spec.target.judge}):
+        judge = JUDGES.get(name)
+        if judges.is_profile(judge):  # e.g. ts-guard's prompt file: fail once here, not on every item
+            judge.prepare(offline=offline)
     for r in runs:  # every conflict is found before anything is written
         r.store.check(force)
     _prebuild_agents(runs)

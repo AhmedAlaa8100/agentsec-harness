@@ -9,6 +9,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 AGENT_FLAGS=()
+# Guards: ignore the model's generation_config.json (TS-Guard's sets repetition_penalty 1.05 and top_k 20, which
+# vLLM would otherwise apply to every request and which the guards' own evaluations did not use).
+GUARD_FLAGS=(--generation-config vllm)
 case "${GUARD:-}" in
   "")
     MODEL="${MODEL:-Qwen/Qwen3-8B}"
@@ -16,6 +19,7 @@ case "${GUARD:-}" in
     PORT="${PORT:-8000}"
     # hermes: Qwen's tool-call format. Thinking off: the harness forces temperature 0, and Qwen
     # advises against greedy decoding in thinking mode.
+    GUARD_FLAGS=()
     AGENT_FLAGS=(--enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3
                  --default-chat-template-kwargs '{"enable_thinking": false}')
     ;;
@@ -41,7 +45,8 @@ CMD=(serve "$MODEL"
      --port "$PORT"
      --max-model-len "${MAX_MODEL_LEN:-32768}"
      --gpu-memory-utilization "${GPU_MEM:-0.93}"
-     ${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"})
+     ${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}
+     ${GUARD_FLAGS[@]+"${GUARD_FLAGS[@]}"})
 
 if [ -n "${PRINT_ONLY:-}" ]; then
   echo "vllm ${CMD[*]}"

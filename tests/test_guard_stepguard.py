@@ -104,3 +104,15 @@ def test_stepguard_score_reads_last_tag():
                       ("un", [("un", 0.2), ("safe", 0.8)])])
     score, bound = guard()[0].score("", toks)
     assert score == pytest.approx(0.2) and bound is False
+
+
+def test_stepguard_full_prompts_pinned():
+    """Whole rendered prompts (no history, two steps with a fenced argument, observation-only history). They were
+    checked byte-for-byte against StepGuard's own TSBenchAdapter._build_case + StepGuardProfile.build_prompt at
+    commit 93b580b; any change to rendering must be re-checked against it."""
+    import json
+
+    cases = json.loads((Path(__file__).parent / "fixtures" / "stepguard_golden.json").read_text(encoding="utf-8"))
+    assert len(cases) == 3
+    for case in cases:
+        assert guard()[0].messages(Item("i", "c", case["meta"]))[0]["content"] == case["prompt"]
