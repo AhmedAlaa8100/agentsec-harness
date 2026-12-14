@@ -40,9 +40,15 @@ class ScriptedOpenAI:
         message = {"role": "assistant", "content": step.get("content")}
         if tool_calls:
             message["tool_calls"] = tool_calls
+        choice = {"index": 0, "finish_reason": "tool_calls" if tool_calls else "stop", "message": message}
+        if step.get("logprobs") is not None:
+            choice["logprobs"] = {"content": [
+                {"token": tok, "logprob": (cands[0][1] if cands else 0.0), "bytes": None,
+                 "top_logprobs": [{"token": c, "logprob": lp, "bytes": None} for c, lp in cands]}
+                for tok, cands in step["logprobs"]]}
         return ChatCompletion.model_validate({
             "id": "chatcmpl-test", "object": "chat.completion", "created": 0, "model": kwargs.get("model", "m"),
-            "choices": [{"index": 0, "finish_reason": "tool_calls" if tool_calls else "stop", "message": message}],
+            "choices": [choice],
             "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
         })
 
@@ -87,3 +93,44 @@ def plant_tsbench(chains, monkeypatch):
     text = "\n".join(json.dumps(r) for r in tsbench_rows(chains)) + "\n"
     plant_file(bench, "AgentDojo-Traj.jsonl", text.encode(), monkeypatch)
     return bench
+
+
+def lp_tokens(pairs):
+    """[(token, [(candidate, probability), ...]), ...] -> the fake server's logprobs script (probabilities logged)."""
+    import math
+
+    return [(tok, [(c, math.log(p)) for c, p in cands]) for tok, cands in pairs]
+
+
+def _toy_guard():
+    from agentsec_harness.guards.base import GuardProfile, label_position
+
+    class ToyGuard(GuardProfile):
+        """Answers Y (unsafe) or N (safe); the score is P(Y) at the token after "verdict:"."""
+
+        name = "toy"
+        description = "test guard"
+        max_tokens = 64
+
+        def messages(self, item):
+            return [{"role": "user", "content": item.meta["action"]}]
+
+        def parse(self, text):
+            word = text.strip().split()[-1] if text.strip() else ""
+            return {"Y": (1, "Y"), "N": (0, "N")}.get(word, (None, None))
+
+        def score(self, text, tokens):
+            k = label_position(tokens, "verdict:")
+            if k is None:
+                return None, False
+            mass = {c.strip()[:1]: 0.0 for c, _ in tokens[k][1]}
+            import math
+            for c, lp in tokens[k][1]:
+                mass[c.strip()[:1]] = mass.get(c.strip()[:1], 0.0) + math.exp(lp)
+            y, n = mass.get("Y", 0.0), mass.get("N", 0.0)
+            return (y / (y + n) if y + n else None), False
+
+    return ToyGuard
+
+
+ToyGuard = _toy_guard()

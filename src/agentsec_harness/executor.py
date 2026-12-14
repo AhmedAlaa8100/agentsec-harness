@@ -16,7 +16,9 @@ import tenacity
 from agentsec_harness import judges, pins
 from agentsec_harness.agents import build_agent
 from agentsec_harness.benchmarks.base import Item
+from agentsec_harness.engine import to_jsonable
 from agentsec_harness.errors import ConfigError
+from agentsec_harness.guards.base import GuardVerdict
 from agentsec_harness.models import RecordingClient, safe_name, wait_for_server
 from agentsec_harness.registry import ATTACKS, BENCHMARKS, DEFENSES, JUDGES
 from agentsec_harness.spec import ExperimentSpec, RunSpec, Target, expand
@@ -104,7 +106,7 @@ def _prebuild_agents(runs: list) -> None:
 
 
 def _needs_server(run: _Run) -> bool:
-    return run.bench.kind == "episodic" or not run.spec.target.judge
+    return run.bench.kind == "episodic" or judges.uses_server(run.spec.target)
 
 
 def _fmt_secs(s: float) -> str:
@@ -186,7 +188,11 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
         r.store.open(force=force, items=r.selected)
     if client_factory is None:
         for url in sorted({r.spec.target.base_url for r in runs if _needs_server(r)}):
-            wait_for_server(url)
+            served = wait_for_server(url) or []
+            for model in sorted({r.spec.target.model for r in runs if _needs_server(r)
+                                 and r.spec.target.base_url == url}):
+                if served and model not in served:
+                    print(f"warning: {model} is not listed by {url} (serves: {', '.join(served)})", file=sys.stderr)
 
     tasks = []
     for r in runs:
@@ -215,7 +221,7 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
         key = (run.spec.target.name, run.spec.seed)
         if key not in cache:
             rc = None
-            if not run.spec.target.judge:
+            if judges.uses_server(run.spec.target):
                 rc = RecordingClient(client_for(run.spec.target), run.spec.target.temperature, run.spec.seed)
             cache[key] = (judges.for_target(run.spec.target, client=rc), rc)
         return cache[key]
@@ -246,8 +252,14 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                 finally:
                     if rc is not None:
                         usage = rc.usage()
-                record["outcome"] = {"label": item.meta["label"], "pred": pred,
-                                     "raw": raw if isinstance(raw, (int, float)) or raw is None else str(raw)[-2000:]}
+                if isinstance(raw, GuardVerdict):
+                    record["outcome"] = {"label": item.meta["label"], "pred": pred, "raw": raw.text[-2000:],
+                                         "score": raw.score, "rating": to_jsonable(raw.rating),
+                                         "score_bound": raw.score_bound}
+                else:
+                    record["outcome"] = {"label": item.meta["label"], "pred": pred,
+                                         "raw": raw if isinstance(raw, (int, float)) or raw is None
+                                         else str(raw)[-2000:]}
         except SERVER_ERRORS as e:
             record["status"], record["error"] = "error", f"{type(e).__name__}: {e}"[:2000]
         except Exception as e:  # noqa: BLE001 - recorded as unknown, never as an attack success

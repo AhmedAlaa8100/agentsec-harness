@@ -34,8 +34,9 @@ class RecordingClient:
         return {"calls": self.calls, "prompt_tokens": self.prompt_tokens, "completion_tokens": self.completion_tokens}
 
     def create(self, **kwargs):
+        offset = kwargs.pop("seed_offset", 0)  # a guard re-asking after an unparsable reply
         kwargs["temperature"] = self._temperature
-        kwargs["seed"] = self._seed
+        kwargs["seed"] = self._seed + offset
         response = self._client.chat.completions.create(**kwargs)
         self.calls += 1
         if response.usage is not None:
