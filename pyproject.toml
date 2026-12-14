@@ -52,7 +52,7 @@ agentsec-harness = "agentsec_harness.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agentsec_harness = ["data/**/*", "suitepacks/**/*", "viewer/*"]
+agentsec_harness = ["data/**/*", "suitepacks/**/*", "viewer/*", "guards/LICENSE-*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -65,3 +65,7 @@ extend-exclude = ["src/agentsec_harness/suitepacks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# the released StepGuard prompt is kept verbatim
+"src/agentsec_harness/guards/stepguard.py" = ["E501"]
