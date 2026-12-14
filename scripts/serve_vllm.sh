@@ -23,7 +23,7 @@ exec .venv-vllm/bin/vllm serve "$MODEL" \
   --revision "$MODEL_REVISION" \
   --port "$PORT" \
   --max-model-len "${MAX_MODEL_LEN:-32768}" \
-  --gpu-memory-utilization "${GPU_MEM:-0.90}" \
+  --gpu-memory-utilization "${GPU_MEM:-0.93}" \
   --enable-auto-tool-choice --tool-call-parser hermes \
   --reasoning-parser qwen3 \
   --default-chat-template-kwargs '{"enable_thinking": false}'

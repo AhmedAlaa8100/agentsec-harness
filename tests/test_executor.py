@@ -112,3 +112,17 @@ def test_dry_run_no_calls(tmp_path, capsys):
     assert fake.calls == [] and res.ok == 0
     err = capsys.readouterr().err
     assert "2 items" in err and "no estimate yet" in err
+
+
+def test_dry_run_estimates_runs_with_data_and_names_the_rest(tmp_path, capsys):
+    """Issue #8: one benchmark or target without finished items must not hide the estimate for the others."""
+    first = episodic_spec(tmp_path)
+    first.benchmarks[0].injection_tasks = ["injection_task_0"]
+    run_experiment(first, client_factory=lambda t: ScriptedOpenAI())
+    capsys.readouterr()
+    both = episodic_spec(tmp_path)
+    both.targets.append(Target(name="u", model="m2"))
+    run_experiment(both, dry_run=True, client_factory=lambda t: ScriptedOpenAI())
+    line = [x for x in capsys.readouterr().err.splitlines() if x.startswith("total ")][0]
+    assert "about " in line and "for 1 item" in line, line
+    assert "2 items not estimated yet (u/agentdojo)" in line, line

@@ -75,7 +75,9 @@ def test_license():
 def test_metadata():
     m = md.metadata("agentsec-harness")
     assert m["License-Expression"] == "MIT"
-    assert m["Version"] == agentsec_harness.__version__ == "1.0.0"
+    import tomllib
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    assert m["Version"] == agentsec_harness.__version__ == version
     urls = dict(u.split(", ", 1) for u in m.get_all("Project-URL"))
     assert urls["Homepage"] == "https://github.com/AhmedAlaa8100/agentsec-harness"
     assert {"Issues", "Changelog"} <= urls.keys()

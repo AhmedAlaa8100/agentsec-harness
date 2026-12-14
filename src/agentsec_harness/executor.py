@@ -113,8 +113,14 @@ def _fmt_secs(s: float) -> str:
 
 
 def _estimate(runs: list[_Run], workers: int) -> str:
-    """Time and tokens for pending items, from the mean cost of ok records of the same target and benchmark."""
+    """Time and tokens for pending items, from the mean cost of ok records of the same target and benchmark.
+
+    Runs whose target and benchmark have no ok record yet are not estimated; they are counted and named instead
+    of hiding the estimate for everything else.
+    """
     seconds = tokens = 0.0
+    estimated = 0
+    unestimated: dict[str, int] = {}
     for run in runs:
         pending = len(run.items) - len(run.store.done_ids() & {i.id for i in run.items})
         if not pending:
@@ -123,10 +129,20 @@ def _estimate(runs: list[_Run], workers: int) -> str:
         ok = [rec for path in same.glob("*/*/records.jsonl") for rec in read_records(path)
               if rec.get("status") == "ok"]
         if not ok:
-            return "no estimate yet"
+            key = f"{run.spec.target.name}/{run.spec.benchmark.name}"
+            unestimated[key] = unestimated.get(key, 0) + pending
+            continue
+        estimated += pending
         seconds += pending * sum(r["cost"]["seconds"] for r in ok) / len(ok)
         tokens += pending * sum(r["cost"]["prompt_tokens"] + r["cost"]["completion_tokens"] for r in ok) / len(ok)
-    return f"about {_fmt_secs(seconds / max(workers, 1))} and {tokens / 1e6:.1f}M tokens"
+    if not estimated:
+        return "no estimate yet"
+    text = (f"about {_fmt_secs(seconds / max(workers, 1))} and {tokens / 1e6:.1f}M tokens"
+            f" for {estimated} item{'s' if estimated != 1 else ''}")
+    if unestimated:
+        n = sum(unestimated.values())
+        text += f"; {n} item{'s' if n != 1 else ''} not estimated yet ({', '.join(unestimated)})"
+    return text
 
 
 def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool = False, limit: int | None = None,

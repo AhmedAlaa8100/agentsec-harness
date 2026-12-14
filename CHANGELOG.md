@@ -7,6 +7,14 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-14
+
+- `scripts/serve_vllm.sh` and `scripts/quickstart.sh` are executable after a clone (#6).
+- The default vLLM GPU memory share is 0.93 instead of 0.90 in `serve_vllm.sh` and `docker/compose.yaml`: at
+  0.90, Qwen3-8B with a 32k context on a 24 GB GPU failed at startup by a few MB (#7).
+- `--dry-run` estimates the runs that have finished items and names the ones it cannot estimate yet, instead of
+  printing `no estimate yet` whenever any one target and benchmark has no data (#8).
+
 ## [1.0.0] - 2026-12-10
 
 First public release.
