@@ -55,7 +55,9 @@ utility, security and outcome cell; per item, every message and tool call of eve
 text highlighted, the verdict and the cost.
 
 **Hardware:** the quickstart runs on a 6 GB laptop GPU or CPU. Qwen3-8B in bf16 needs a 24 GB GPU
-(16.4 GB of weights). The harness itself needs no GPU and can point at any server.
+(16.4 GB of weights); `serve_vllm.sh` gives vLLM 93% of the GPU by default (`GPU_MEM`), which a 32k context
+needs there. If it still runs out of memory, lower `MAX_MODEL_LEN`. The harness itself needs no GPU and can
+point at any server.
 
 Every command, flag, config key and benchmark: **[docs/usage.md](https://github.com/AhmedAlaa8100/agentsec-harness/blob/main/docs/usage.md)**. What changed in each
 version: [CHANGELOG.md](https://github.com/AhmedAlaa8100/agentsec-harness/blob/main/CHANGELOG.md). Plugins, record schema and contributing: [CONTRIBUTING.md](https://github.com/AhmedAlaa8100/agentsec-harness/blob/main/CONTRIBUTING.md).
