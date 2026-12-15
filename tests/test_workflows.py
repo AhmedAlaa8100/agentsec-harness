@@ -115,3 +115,37 @@ def test_guard_presets_ignore_model_generation_defaults():
     c = load("docker/compose.yaml")["services"]
     for svc in ("tsguard", "stepguard"):
         assert "--generation-config=vllm" in c[svc]["command"]
+
+
+def test_serve_fp8_agent_preset():
+    out = _serve({"AGENT": "qwen3-8b-fp8", "KV_CACHE_DTYPE": "fp8", "EXTRA_ARGS": "--foo 1"})
+    assert out.returncode == 0, out.stderr
+    assert "Qwen/Qwen3-8B-FP8" in out.stdout and "--revision 220b46e3b2180893580a4454f21f22d3ebb187d3" in out.stdout
+    assert "--kv-cache-dtype fp8" in out.stdout and "--tool-call-parser hermes" in out.stdout
+    assert out.stdout.rstrip().endswith("--foo 1")
+
+
+def test_serve_quantization_flag():
+    out = _serve({"GUARD": "ts-guard", "QUANTIZATION": "fp8"})
+    assert "--quantization fp8" in out.stdout and "MurrayTom/TS-Guard" in out.stdout
+    assert "--quantization" not in _serve({"GUARD": "stepguard"}).stdout
+
+
+def test_serve_unknown_agent_exits_2():
+    out = _serve({"AGENT": "nope"})
+    assert out.returncode == 2 and "unknown AGENT" in out.stderr
+
+
+def test_serve_records_quantization():
+    assert 'echo "quantization=${QUANTIZATION:-none}" >> "$VERSION_FILE"' in read("scripts/serve_vllm.sh")
+
+
+def test_compose_agent_guard_profile():
+    import yaml
+    services = yaml.safe_load(read("docker/compose.yaml"))["services"]
+    agent, guard = services["agent-fp8"], services["stepguard-beside-agent"]
+    assert agent["profiles"] == ["agent-guard"] and guard["profiles"] == ["agent-guard"]
+    assert "--model=Qwen/Qwen3-8B-FP8" in agent["command"] and "--gpu-memory-utilization=0.55" in agent["command"]
+    assert "--kv-cache-dtype=fp8" in agent["command"] and "--max-model-len=32768" in agent["command"]
+    assert "--gpu-memory-utilization=0.38" in guard["command"] and "--max-model-len=8192" in guard["command"]
+    assert guard["depends_on"] == {"agent-fp8": {"condition": "service_healthy"}}

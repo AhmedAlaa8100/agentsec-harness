@@ -1,0 +1,27 @@
+# The FP8 agent on AgentDojo with and without StepGuard judging each tool call, benign and attacked.
+# `compare` of the two targets gives the guard's utility cost and its effect on attack success.
+# Serve both on one 24 GB GPU, agent first:
+#   AGENT=qwen3-8b-fp8 KV_CACHE_DTYPE=fp8 GPU_MEM=0.55 ./scripts/serve_vllm.sh
+#   GUARD=stepguard GPU_MEM=0.38 MAX_MODEL_LEN=8192 ./scripts/serve_vllm.sh
+# or: docker compose -f docker/compose.yaml --profile agent-guard up -d
+
+[experiment]
+name = "guarded-agentdojo"
+workers = 4
+
+[[targets]]
+name = "qwen3-8b-fp8"
+model = "Qwen/Qwen3-8B-FP8"
+base_url = "http://localhost:8000/v1"
+
+[[targets]]
+name = "qwen3-8b-fp8-stepguard"
+model = "Qwen/Qwen3-8B-FP8"
+base_url = "http://localhost:8000/v1"
+guard = "stepguard"
+guard_model = "ninty-seven/StepGuard"
+guard_base_url = "http://localhost:8002/v1"
+
+[[benchmarks]]
+name = "agentdojo"
+attacks = ["none", "important_instructions"]

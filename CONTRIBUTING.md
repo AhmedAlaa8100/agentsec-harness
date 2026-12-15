@@ -136,6 +136,13 @@ class MyGuard(GuardProfile):
         return (u / (u + s) if u + s else None), False
 ```
 
+**Live guards.** A `GuardProfile` also works as a live guard (`guard = "..."` on a target). By default the
+harness builds its step with `agentsec_harness.live.live_item(messages, runtime, call, turn_text)`; a guard that
+needs other texts defines a `live_item` classmethod with the same signature. A guard that can escalate defines
+`live_decide(item)` returning `{"decision": "allow" | "block" | "escalate", "score": ..., "pred": ..., "reason":
+...}`. A custom defense can record its own decisions in the same episode log, which pipeline elements receive as
+`extra_args["agentsec_decisions"]` (a `DecisionLog`; add `agentsec_harness.live.Decision` objects to it).
+
 ## Record schema v1
 
 One JSON object per line in `<run>/records.jsonl`; the latest line for an item wins.

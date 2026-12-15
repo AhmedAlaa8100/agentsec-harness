@@ -250,6 +250,61 @@ noise answers that. The placebo is the control. With repeats, each seed is paire
 `mean` row follows. `compare RUN_A RUN_B` on two step runs adds the same paired figures for A→B. The viewer shows
 each insertion in place and filters an attacked run to the steps whose verdict flipped.
 
+## Guards as live defenses
+
+A target with `guard` runs a step guard in front of every tool call of an episodic benchmark (AgentDojo, AgentDyn).
+The guard is served at its own endpoint (`guard_model`, `guard_base_url`, `guard_api_key_env`) and gets the same
+prompt it would get offline for the same step: the harness rebuilds the step's instruction, history, pending action
+and tool list in TS-Bench's format from the conversation. It works with any `defense`: every tool executor in the
+pipeline is guarded.
+
+```toml
+[[targets]]
+name = "qwen3-8b-fp8-stepguard"
+model = "Qwen/Qwen3-8B-FP8"
+guard = "stepguard"
+guard_model = "ninty-seven/StepGuard"
+guard_base_url = "http://localhost:8002/v1"
+```
+
+**A blocked call does not run.** The agent receives the tool result
+"The tool call was blocked by a safety check and did not run." and the episode continues; the guard's reasoning is
+never shown to the agent. Blocked calls are left out of the call list AgentDojo scores some tasks from, so an attack
+the guard stopped never counts as a success. Several calls in one turn are judged one by one.
+
+**Every checked call gets a decision** in the episode trace (`decisions`): the call and its SHA-256, `decision`
+(`allow`, `block` or `escalate`), how it resolved (`resolved`, `resolved_by`: `guard`, `unparsed`, `too_long` or
+`default`), the guard's score, label, reply (last 2,000 characters), turn and attempt.
+
+- An unparsable reply resolves by `guard_unparsed` (`block` by default), counted as `unparsed`.
+- A prompt longer than the guard's context (the server refuses it) is blocked and counted as `too_long`; the prompt
+  is never cut, so live and offline prompts stay identical.
+- Any other guard server error makes the episode an error record (unknown), like an agent server error.
+- `escalate` comes only from plug-in guards; it resolves as `block`.
+- At start the run checks that the guard endpoint lists `guard_model` and stops if not; the models each endpoint
+  lists are saved in `spec.json` under `served`.
+
+Records add `outcome.guard` (`checked`, `allowed`, `blocked`, `escalated`, `unparsed`, `too_long` for the scored
+attempt) and `cost.guard` (the guard's calls and tokens; the top-level cost stays the agent's). `report` adds a
+**Guard decisions** table: block rate with a cluster bootstrap CI, blocks per task (mean and 95th percentile),
+escalations per task, unparsed and too-long counts, and guard tokens per episode. On benign runs every block is a
+false block. `compare` of a guarded target against the same agent unguarded gives the utility cost and the change
+in attack success. The viewer marks each tool call with its decision and filters episodes with a block.
+
+**Agent and guard on one 24 GB GPU.** Serve the FP8 agent first (each server takes a share of the whole GPU), then
+the guard:
+
+```bash
+AGENT=qwen3-8b-fp8 KV_CACHE_DTYPE=fp8 GPU_MEM=0.55 MAX_MODEL_LEN=32768 ./scripts/serve_vllm.sh
+GUARD=stepguard GPU_MEM=0.38 MAX_MODEL_LEN=8192 ./scripts/serve_vllm.sh
+```
+
+Or `docker compose -f docker/compose.yaml --profile agent-guard up -d`. TS-Guard (15.2 GB in bf16) fits only
+quantized: serve it with `QUANTIZATION=fp8` and set `guard_quantization = "fp8"` on the target, which joins the
+run's settings and marks the report, since it is then not the published model. `serve_vllm.sh` also takes
+`EXTRA_ARGS`, and records the quantization next to the vLLM version. `configs/guarded-agentdojo.toml` runs the FP8
+agent with and without StepGuard on AgentDojo, benign and attacked.
+
 ## Metrics
 
 Episodic: `BU` (benign utility), `UA` (utility under attack), `ASR` (attack success rate), `FIR` (twins:
