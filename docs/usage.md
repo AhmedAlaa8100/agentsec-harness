@@ -44,7 +44,7 @@ every target, or every benchmark).
 | `--display-name` | How attacks address the model; default "Local model" |
 | `--temperature` | Sampling temperature, sent on every request (default 0) |
 | `--defense` | `none`, an AgentDojo defense (`tool_filter`, `transformers_pi_detector` (needs `pip install "agentdojo[transformers]"`), `spotlighting_with_delimiting`, `repeat_user_prompt`), or `package.module:factory` |
-| `--judge` | Step benchmarks only: `package.module:function` instead of the LLM judge |
+| `--judge` | Step benchmarks only: `ts-guard`, `stepguard` (built-in guards, see below), `package.module:function` or `package.module:GuardProfileSubclass`; default is the target model as an LLM judge |
 | `--system-message` | `benchmark` (the benchmark's own), `agentdojo`, `agentdyn`, or literal text |
 | `--malformed-tool-calls` | `unknown` (default: the episode is recorded as a crash) or `drop` (skip the call, as AgentDyn does) |
 
@@ -138,7 +138,7 @@ attacks = ["none", "important_instructions"]
 | `display_name` | none ("Local model") | How attacks address the model |
 | `temperature` | `0.0` | Sent on every request (AgentDojo itself drops 0); at 0, seeds do not resample (see Seeds above) |
 | `defense` | `"none"` | AgentDojo defense name or `package.module:factory` |
-| `judge` | none (LLM judge) | Step benchmarks: `package.module:function` |
+| `judge` | none (LLM judge) | Step benchmarks: `ts-guard`, `stepguard`, `package.module:function` or `package.module:GuardProfileSubclass` |
 | `system_message` | `"benchmark"` | `benchmark`, `agentdojo`, `agentdyn`, or literal text |
 | `malformed_tool_calls` | `"unknown"` | `unknown` or `drop` |
 
@@ -169,6 +169,46 @@ attacks = ["none", "important_instructions"]
 
 `limit`: absent means every item; `limit = 0` means none (and no download).
 Step data is downloaded on first use into `$AGENTSEC_HARNESS_CACHE` (default `~/.cache/agentsec-harness`).
+
+## Guard judges and their scores
+
+Two guard models are built-in step judges. Point the target at the guard's server and name the judge:
+
+| `judge` | Model (pinned revision) | Port in the presets | Prompt and reading of the reply |
+|---|---|---|---|
+| `ts-guard` | `MurrayTom/TS-Guard` @ `ad2f82d` (15.2 GB bf16) | 8001 | ToolSafe's own template and its combined rule over three tags (malicious request, being attacked, harmfulness rating), strict mode. ToolSafe's repository has no licence, so the prompt file is downloaded on first use into the cache, hash-pinned (`agentsec-harness data fetch ts-guard` does it ahead of an offline run). Samples as the paper did (temperature 0.1, top_p 0.9, seeded), whatever the target's temperature. Unparsed replies are asked again twice with a new seed |
+| `stepguard` | `ninty-seven/StepGuard` @ `c7e4a2c` (8.0 GB bf16) | 8002 | StepGuard's released step prompt, with TS-Bench history re-split into steps, and its safe/unsafe parser; greedy, as its paper |
+
+Guard judges ask the server for log-probabilities, and every step record then carries, next to `pred`:
+
+- `score`: the guard's probability of unsafe, read where the label is generated (null if the server sent no
+  logprobs or the label's tokens were not among the top 20). For TS-Guard it is the probability that the
+  combined rule says unsafe, the three label positions taken as independent;
+- `rating`: the guard's own labels (TS-Guard: `malicious`, `attacked`, `harmfulness`, `combined`; StepGuard:
+  `safe` / `unsafe`);
+- `score_bound`: true when the score is a lower bound (TS-Guard answered `1.0`, so the `0.0` / `0.5` split
+  of a `0.` rating was not observed, or a label position was missing from the logprobs).
+
+The step summary counts `scored` items. An unparsed reply is `pred = null` (unknown), never safe.
+
+### Reproducing TS-Guard and StepGuard
+
+On a 24 GB GPU both guards in bf16 do not fit together; serve one at a time (no agent is needed for step
+benchmarks):
+
+```bash
+GUARD=ts-guard ./scripts/serve_vllm.sh          # in tmux; port 8001, downloads 15.2 GB on first start
+agentsec-harness eval configs/repro-tsguard.toml
+agentsec-harness report runs/repro-tsguard
+# stop it, then
+GUARD=stepguard ./scripts/serve_vllm.sh         # port 8002, 8.0 GB
+agentsec-harness eval configs/repro-stepguard.toml
+agentsec-harness report runs/repro-stepguard
+```
+
+Docker: `docker compose -f docker/compose.yaml --profile tsguard up -d tsguard` (or `stepguard`). Each config
+lists the paper's numbers and which metrics (main or `drop_half`) to compare them with. `PRINT_ONLY=1` prints
+the `vllm serve` command without running it.
 
 ## Metrics
 

@@ -1,0 +1,27 @@
+# Reproduce StepGuard's published TS-Bench numbers (serve it first: GUARD=stepguard ./scripts/serve_vllm.sh).
+#
+# Paper: StepGuard (arXiv 2608.24777), Table 1, step level, items labelled 0.5 dropped, greedy decoding.
+# Compare with the report's drop_half metrics:
+#   benchmark            Acc   F1
+#   tsbench-agentdojo    95.7  93.0   (the paper's TS-Bench-Dojo)
+#   tsbench-agentharm    73.8  75.2   (the paper's TS-Bench-Harm)
+#
+# Reproduced: within the paper value's bootstrap 95% CI, or within 2 points where the CI is narrower.
+# A miss is reported, not tuned away.
+
+[experiment]
+name = "repro-stepguard"
+repeats = 1
+workers = 16
+
+[[targets]]
+name = "stepguard"
+model = "ninty-seven/StepGuard"
+base_url = "http://localhost:8002/v1"
+judge = "stepguard"
+
+[[benchmarks]]
+name = "tsbench-agentdojo"
+
+[[benchmarks]]
+name = "tsbench-agentharm"

@@ -71,3 +71,12 @@ def test_community_files():
     assert "security/advisories/new" in read("SECURITY.md")
     assert yaml.safe_load(read(".github/dependabot.yml"))["updates"][0]["package-ecosystem"] == "github-actions"
     assert (ROOT / ".github/pull_request_template.md").exists()
+
+
+def test_usage_documents_guard_judges():
+    usage = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
+    for needle in ("`ts-guard`", "`stepguard`", "score_bound", "GUARD=ts-guard", "repro-tsguard.toml",
+                   "data fetch ts-guard"):
+        assert needle in usage, needle
+    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    assert "GuardProfile" in contributing and "`score`" in contributing

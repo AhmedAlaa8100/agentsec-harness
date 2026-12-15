@@ -17,6 +17,26 @@ All notable changes to agentsec-harness are listed here. The format follows
   of the offending key. `data info` shows sizes on disk vs expected and whether each file passes its hash check.
 - Docs: what seeds mean at temperature 0 (greedy decoding; variation only from server/GPU nondeterminism).
 
+## [1.1.0] - 2026-12-15
+
+- Built-in guard judges for step benchmarks: `judge = "ts-guard"` (TS-Guard, with ToolSafe's own template and
+  combined three-tag rule in strict mode, sampling as its paper did at temperature 0.1 and top_p 0.9, seeded; the
+  template is downloaded on first use, hash-pinned, because ToolSafe's repository has no licence) and `judge = "stepguard"` (StepGuard, with its released step prompt and parser).
+- Step records from guard judges carry `score` (probability of unsafe, from logprobs), `rating` (the guard's own
+  labels) and `score_bound`; the step summary counts `scored` items. Record schema stays v1.
+- `GuardProfile`: a public interface for guard-model judges, as built-ins or plugins, with the target's server,
+  forced temperature and seed (or the guard's own `temperature` and `top_p`), token counting and re-asks on
+  unparsable replies. Function judges work as before.
+- `scripts/serve_vllm.sh` takes `GUARD=ts-guard` or `GUARD=stepguard` (pinned revisions, ports 8001 and 8002) and
+  `PRINT_ONLY=1`, serving guards with `--generation-config vllm` so the models' own sampling defaults (TS-Guard:
+  repetition_penalty 1.05) are not applied; `docker/compose.yaml` has `tsguard` and `stepguard` services under profiles of the same names.
+- `configs/repro-tsguard.toml` and `configs/repro-stepguard.toml` reproduce each paper's TS-Bench numbers, which
+  they list.
+- `eval` warns when a target's model is not listed by its server.
+- A guard judge's files are checked once before a run starts: with `--offline` and no cached TS-Guard prompt
+  file the run stops with one error naming the fetch command.
+- `agentsec-harness data fetch ts-guard` fetches the TS-Guard prompt file ahead of an offline run.
+
 ## [1.0.1] - 2026-12-14
 
 - `scripts/serve_vllm.sh` and `scripts/quickstart.sh` are executable after a clone (#6).

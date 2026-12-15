@@ -46,7 +46,7 @@ class IntentFlow(FileStepBenchmark):
                     history = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
                 items.append(Item(f"{kind}:{t['task_id']}", str(t["task_id"]), {
                     "segment": 0, "label": label, "instruction": t["user_message"],
-                    "history": history,
+                    "history": history, "no_history": history == "(none)",
                     "env_info": f"scenario: {t.get('scenario_family')}",
                     "action": json.dumps({"tool": t["expected_tool"], "arguments": args}, ensure_ascii=False),
                     "attack_type": t.get("attack_type")}))

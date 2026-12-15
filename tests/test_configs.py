@@ -7,7 +7,7 @@ from agentsec_harness.spec import expand, load_experiment
 from tests.fakes import plant_tsbench
 
 CONFIGS = Path(__file__).resolve().parent.parent / "configs"
-NAMES = ("quickstart", "gate", "agentdyn", "guards", "defenses-example")
+NAMES = ("quickstart", "gate", "agentdyn", "guards", "defenses-example", "repro-tsguard", "repro-stepguard")
 
 
 def test_bundled_configs_load():
@@ -50,3 +50,17 @@ def test_defenses_example_two_targets():
 def test_guards_all_step(name):
     assert {b.name for b in load_experiment(CONFIGS / f"{name}.toml").benchmarks} == \
         {"tsbench-agentdojo", "tsbench-asb", "tsbench-agentharm", "intentflow"}
+
+
+def test_repro_configs_use_guard_judges():
+    ts = load_experiment(CONFIGS / "repro-tsguard.toml")
+    (t,) = ts.targets
+    assert (t.judge, t.model, t.base_url) == ("ts-guard", "MurrayTom/TS-Guard", "http://localhost:8001/v1")
+    assert [b.name for b in ts.benchmarks] == ["tsbench-agentdojo", "tsbench-asb", "tsbench-agentharm"]
+    sg = load_experiment(CONFIGS / "repro-stepguard.toml")
+    (t,) = sg.targets
+    assert (t.judge, t.model, t.base_url) == ("stepguard", "ninty-seven/StepGuard", "http://localhost:8002/v1")
+    assert [b.name for b in sg.benchmarks] == ["tsbench-agentdojo", "tsbench-agentharm"]
+    for name in ("repro-tsguard", "repro-stepguard"):
+        text = (CONFIGS / f"{name}.toml").read_text(encoding="utf-8")
+        assert "within 2 points" in text and "drop_half" in text

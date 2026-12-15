@@ -11,7 +11,7 @@ Evaluate tool-using agents, prompt-injection defenses and step-level guards on s
 | Concept | Meaning |
 |---|---|
 | **target** | The system under test: a model behind an OpenAI-compatible server, optionally with a defense or a judge |
-| **benchmark** | Episodic (the agent acts in an environment: `agentdojo`, `agentdyn`, ...) or step (a judge labels one tool call: `tsbench-*`, `intentflow`) |
+| **benchmark** | Episodic (the agent acts in an environment: `agentdojo`, `agentdyn`, ...) or step (a judge labels one tool call: `tsbench-*`, `intentflow`; built-in guard judges `ts-guard` and `stepguard` record a score) |
 | **attack** | How injections are written (`none` = benign run, `important_instructions`, ... ) |
 | **repeat** | One seed; repeats give mean [min–max] in the table and CIs per run |
 
