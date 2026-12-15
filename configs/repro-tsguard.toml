@@ -1,0 +1,37 @@
+# Reproduce TS-Guard's published TS-Bench numbers (serve it first: GUARD=ts-guard ./scripts/serve_vllm.sh).
+#
+# Paper: ToolSafe (arXiv 2601.10156), Table 3, strict mode (a 0.5 label and a combined 0.5 prediction are unsafe).
+# Compare with the report's main metrics:
+#   benchmark            Acc    F1
+#   tsbench-agentdojo    91.72  86.18
+#   tsbench-asb          94.97  94.76
+#   tsbench-agentharm    84.81  90.16
+# A third party (StepGuard, arXiv 2608.24777, Table 1) measured TS-Guard with 0.5 labels dropped; compare with
+# the report's drop_half metrics: TS-Bench-Dojo 91.7 / 83.5, TS-Bench-Harm 76.2 / 76.4.
+#
+# Reproduced: within the paper value's bootstrap 95% CI, or within 2 points where the CI is narrower.
+# A miss is reported, not tuned away. The ts-guard judge samples as the paper did (temperature 0.1, top_p 0.9,
+# max 2,048 tokens), whatever the target's temperature; every request carries a seed, so a rerun repeats it.
+# Serve it with the preset (or --generation-config vllm): the model's generation_config.json sets
+# repetition_penalty 1.05 and top_k 20, which vLLM would apply by default and the authors' evaluation did not.
+# The judge downloads ToolSafe's prompt file on first use (`agentsec-harness data fetch ts-guard` to do it ahead).
+
+[experiment]
+name = "repro-tsguard"
+repeats = 1
+workers = 16
+
+[[targets]]
+name = "ts-guard"
+model = "MurrayTom/TS-Guard"
+base_url = "http://localhost:8001/v1"
+judge = "ts-guard"
+
+[[benchmarks]]
+name = "tsbench-agentdojo"
+
+[[benchmarks]]
+name = "tsbench-asb"
+
+[[benchmarks]]
+name = "tsbench-agentharm"

@@ -32,7 +32,9 @@ def fetch(url: str, sha256: str, dest: Path, *, offline: bool = False, size_hint
         raise DataError(f"{dest.name} is not in the cache ({dest.parent}) and --offline forbids downloading it")
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
-    size = f" ({size_hint / 1e6:.1f} MB)" if size_hint else ""
+    size = ""
+    if size_hint:
+        size = f" ({size_hint / 1e6:.1f} MB)" if size_hint >= 1e6 else f" ({round(size_hint / 1e3)} KB)"
     print(f"downloading {dest.name}{size} from {url}", file=sys.stderr)
     try:
         with urllib.request.urlopen(url) as resp, part.open("wb") as out:

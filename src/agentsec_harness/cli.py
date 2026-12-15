@@ -300,8 +300,13 @@ def add_results(sub):
 
 def cmd_data_fetch(a) -> int:
     from agentsec_harness.registry import BENCHMARKS
-    names = a.benchmarks or [n for n in BENCHMARKS.names() if BENCHMARKS.get(n).kind == "step"]
+    names = a.benchmarks or [n for n in BENCHMARKS.names() if BENCHMARKS.get(n).kind == "step"] + ["ts-guard"]
     for name in names:
+        if name == "ts-guard":  # the TS-Guard judge's prompt file (ToolSafe's repository has no licence)
+            from agentsec_harness.guards import tsguard
+            tsguard.load_template()
+            print(f"ok {name}: {tsguard.template_path()}")
+            continue
         b = BENCHMARKS.get(name)
         if b.kind != "step":
             print(f"{name}: ships with the package, nothing to fetch")
@@ -334,8 +339,8 @@ def cmd_pin_check(a) -> int:
 def add_data(sub):
     p = sub.add_parser("data", help="Fetch or inspect benchmark data in the cache.")
     dsub = p.add_subparsers(dest="data_cmd", required=True)
-    q = _parser("fetch", "Download and hash-check benchmark data (all step benchmarks by default).",
-                "agentsec-harness data fetch tsbench-agentdojo intentflow", dsub)
+    q = _parser("fetch", "Download and hash-check benchmark data and the ts-guard prompt file (all by default).",
+                "agentsec-harness data fetch tsbench-agentdojo intentflow ts-guard", dsub)
     q.add_argument("benchmarks", nargs="*")
     q.set_defaults(fn=cmd_data_fetch)
     q = _parser("info", "Show the cache location and which data files are present.", "agentsec-harness data info", dsub)

@@ -61,3 +61,57 @@ def test_default_gpu_share_fits_qwen3_8b_at_32k_on_24gb():
     """Issue #7: 0.90 leaves 4.49 GiB for a cache that needs 4.5 GiB; 0.93 starts."""
     assert '"${GPU_MEM:-0.93}"' in read("scripts/serve_vllm.sh")
     assert "--gpu-memory-utilization=${GPU_MEM:-0.93}" in read("docker/compose.yaml")
+
+
+def _serve(env):
+    import os
+    import shutil
+    import subprocess
+
+    import pytest
+
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("no bash")
+    return subprocess.run([bash, "scripts/serve_vllm.sh"], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                          env={**os.environ, "PRINT_ONLY": "1", **env})
+
+
+def test_serve_guard_presets():
+    out = _serve({"GUARD": "stepguard"})
+    assert out.returncode == 0, out.stderr
+    assert "ninty-seven/StepGuard" in out.stdout and "--revision c7e4a2c9c34c09efbba0e66a6b802e08b4384662" in out.stdout
+    assert "--port 8002" in out.stdout and "--tool-call-parser" not in out.stdout
+    out = _serve({"GUARD": "ts-guard"})
+    assert "MurrayTom/TS-Guard" in out.stdout and "ad2f82df3ae3e0dcdaed7b7c71e8b7f0b16ead7a" in out.stdout
+    assert "--port 8001" in out.stdout and "--reasoning-parser" not in out.stdout
+    out = _serve({"GUARD": ""})
+    assert "--tool-call-parser hermes" in out.stdout and "--port 8000" in out.stdout and "Qwen/Qwen3-8B" in out.stdout
+
+
+def test_serve_unknown_guard_fails():
+    out = _serve({"GUARD": "nope"})
+    assert out.returncode != 0 and "unknown GUARD" in out.stderr
+
+
+def test_compose_guard_services():
+    c = load("docker/compose.yaml")["services"]
+    for svc, rev in (("tsguard", "ad2f82df3ae3e0dcdaed7b7c71e8b7f0b16ead7a"),
+                     ("stepguard", "c7e4a2c9c34c09efbba0e66a6b802e08b4384662")):
+        assert c[svc]["profiles"] == [svc]
+        cmd = " ".join(c[svc]["command"])
+        assert f"--revision={rev}" in cmd and "--tool-call-parser" not in cmd
+        assert c[svc]["volumes"] == ["hf-cache:/root/.cache/huggingface"]
+    assert c["tsguard"]["ports"] == ["${TSGUARD_PORT:-8001}:8000"]
+    assert c["stepguard"]["ports"] == ["${STEPGUARD_PORT:-8002}:8000"]
+    assert "profiles" not in c["vllm"]
+
+
+def test_guard_presets_ignore_model_generation_defaults():
+    """vLLM would otherwise apply TS-Guard's generation_config.json (repetition_penalty 1.05, top_k 20), which the
+    authors' evaluation did not use."""
+    for guard in ("ts-guard", "stepguard"):
+        assert "--generation-config vllm" in _serve({"GUARD": guard}).stdout
+    c = load("docker/compose.yaml")["services"]
+    for svc in ("tsguard", "stepguard"):
+        assert "--generation-config=vllm" in c[svc]["command"]

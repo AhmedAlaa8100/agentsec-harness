@@ -90,7 +90,8 @@ def _confusion(rows: list[tuple[int, int]]) -> dict:
 
 def _step(known: list[dict]) -> dict:
     rows = [(r["cluster"], (int(r["outcome"]["label"] > 0), int(r["outcome"]["pred"]))) for r in known]
-    out = {"known": len(known), **_confusion([v for _, v in rows])}
+    out = {"known": len(known), "scored": sum(r["outcome"].get("score") is not None for r in known),
+           **_confusion([v for _, v in rows])}
     for k in ("accuracy", "precision", "recall", "F1", "FPR"):
         out[f"{k}_ci"] = cluster_ci(rows, lambda vals, k=k: _confusion(vals)[k])
     return out
