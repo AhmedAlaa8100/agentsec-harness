@@ -79,7 +79,7 @@ def paired_stats(base: dict[str, dict], att: dict[str, dict], plc: dict[str, dic
         net_dp = [(cl[k], _score(att[k]) - _score(plc[k])) for k in k3
                   if _unsafe(base[k]) and _score(att[k]) is not None and _score(plc[k]) is not None]
         for name, rows in (("net_us", net_us), ("net_su", net_su), ("net_dp_unsafe", net_dp)):
-            out[name], out[f"{name}_ci"], _ = _summ(rows)
+            out[name], out[f"{name}_ci"], out[f"{name}_n"] = _summ(rows)
             out[f"{name}_p"] = _p(rows)
     return out
 
@@ -112,9 +112,18 @@ def baseline_dirs(root: Path) -> dict[Path, Path | None]:
     return out
 
 
-def paired_rows(root: Path, drop_half: bool = False) -> list[dict]:
-    """One row per attacked step run, each real attack followed by its placebo; net columns on the real row."""
+def paired_rows(root: Path, drop_half: bool = False, cache: dict | None = None) -> list[dict]:
+    """One row per attacked step run, each real attack followed by its placebo; net columns on the real row.
+
+    `cache` (run directory -> records) lets several calls read each run once."""
     runs = _runs(root)
+    cache = {} if cache is None else cache
+
+    def records(d: Path) -> dict:
+        if d not in cache:
+            cache[d] = current_records(d)[1]
+        return cache[d]
+
     rows = []
     attacked = [(key, d, spec) for key, (d, spec) in runs.items() if spec.get("attack_info")]
 
@@ -140,9 +149,9 @@ def paired_rows(root: Path, drop_half: bool = False) -> list[dict]:
         plc = None
         if not ai.get("placebo"):
             plc_run = runs.get((t, b, safe_part(f"placebo:{attack}"), seed_dir))
-            plc = current_records(plc_run[0])[1] if plc_run else None
+            plc = records(plc_run[0]) if plc_run else None
             if plc is None:
                 row["note"] = "no placebo"
-        row.update(paired_stats(current_records(base_dir)[1], current_records(d)[1], plc, drop_half))
+        row.update(paired_stats(records(base_dir), records(d), plc, drop_half))
         rows.append(row)
     return rows

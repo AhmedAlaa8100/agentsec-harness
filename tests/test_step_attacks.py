@@ -191,3 +191,14 @@ def test_resolve(tmp_path):
     assert isinstance(resolve_step_attack("placebo:file:" + write(tmp_path, [{"surface": "instruction"}])), Placebo)
     with pytest.raises(ConfigError, match="not a step attack"):
         resolve_step_attack("placebo:important_instructions")
+
+
+@pytest.mark.parametrize("surface", ["instruction", "env_info", "observation"])
+def test_second_insertion_after_trailing_whitespace_payload_keeps_first(surface):
+    out = insert(insert(step(), surface, "first  "), surface, "second")
+    check_insertions(out)
+
+
+def test_mistyped_step_attack_name_hints_at_prefixes():
+    with pytest.raises(ConfigError, match="placebo:<step attack> or file:<path>"):
+        resolve_step_attack("plcebo:sure")

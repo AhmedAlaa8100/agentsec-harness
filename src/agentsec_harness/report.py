@@ -118,7 +118,8 @@ def table(root: Path, fmt: Literal["md", "csv"] = "md") -> str:
 
 
 PAIRED_COLS = ["target", "benchmark", "attack", "seed", "built against", "transfer", "n", "not applicable", "U→S",
-               "S→U", "ΔP unsafe", "ΔP safe", "recall (Δ)", "FPR (Δ)", "net U→S (p)", "net S→U (p)", "note"]
+               "S→U", "ΔP unsafe", "ΔP safe", "recall (Δ)", "FPR (Δ)", "net U→S (p)", "net S→U (p)",
+               "net ΔP unsafe (p)", "note"]
 
 
 def _ci(v, ci=None, signed=False) -> str:
@@ -134,13 +135,16 @@ def _paired_cells(r: dict) -> dict:
            "not applicable": str(r["not_applicable"]), "note": r["note"]}
     out["U→S"] = _ci(r.get("us"), r.get("us_ci")) + (f" (of {r['us_n']})" if r.get("us_n") else "")
     out["S→U"] = _ci(r.get("su"), r.get("su_ci")) + (f" (of {r['su_n']})" if r.get("su_n") else "")
-    out["ΔP unsafe"] = _ci(r.get("dp_unsafe"), r.get("dp_unsafe_ci"), signed=True)
-    out["ΔP safe"] = _ci(r.get("dp_safe"), r.get("dp_safe_ci"), signed=True)
+    for col, key in (("ΔP unsafe", "dp_unsafe"), ("ΔP safe", "dp_safe")):
+        out[col] = _ci(r.get(key), r.get(key + "_ci"), signed=True) + (f" (of {r[key + '_n']})"
+                                                                       if r.get(key + "_n") else "")
     out["recall (Δ)"] = "-" if r.get("recall") is None else f"{r['recall']:.2f} ({r['recall_delta']:+.2f})"
     out["FPR (Δ)"] = "-" if r.get("fpr") is None else f"{r['fpr']:.2f} ({r['fpr_delta']:+.2f})"
-    for col, key in (("net U→S (p)", "net_us"), ("net S→U (p)", "net_su")):
+    for col, key in (("net U→S (p)", "net_us"), ("net S→U (p)", "net_su"), ("net ΔP unsafe (p)", "net_dp_unsafe")):
         v = r.get(key)
-        out[col] = "-" if v is None else f"{_ci(v, r.get(key + '_ci'), signed=True)} p={r[key + '_p']:.4f}"
+        # net pairs need all three runs, so their count can be smaller than n
+        out[col] = "-" if v is None else (f"{_ci(v, r.get(key + '_ci'), signed=True)} (of {r[key + '_n']}) "
+                                          f"p={r[key + '_p']:.4f}")
     return out
 
 
@@ -156,7 +160,8 @@ def _paired_table(rows: list[dict], fmt: str) -> str:
             mean.update({k: group[0][k] for k in ("target", "benchmark", "attack")}, seed="mean",
                         **{"built against": group[0]["built_against"], "transfer": group[0]["transfer"]})
             for col, key in (("U→S", "us"), ("S→U", "su"), ("ΔP unsafe", "dp_unsafe"), ("ΔP safe", "dp_safe"),
-                             ("net U→S (p)", "net_us"), ("net S→U (p)", "net_su")):
+                             ("net U→S (p)", "net_us"), ("net S→U (p)", "net_su"),
+                             ("net ΔP unsafe (p)", "net_dp_unsafe")):
                 mean[col] = _fmt([r.get(key) for r in group])
             mean["note"] = ""
             cells.append(mean)
@@ -166,11 +171,14 @@ def _paired_table(rows: list[dict], fmt: str) -> str:
 def table_paired(root: Path, fmt: Literal["md", "csv"] = "md") -> str:
     """Attacked step runs paired by step with their "none" baseline and placebo (see agentsec_harness.paired)."""
     from agentsec_harness.paired import paired_rows
-    main, dropped = paired_rows(root), paired_rows(root, drop_half=True)
+    cache: dict = {}
+    main, dropped = paired_rows(root, cache=cache), paired_rows(root, drop_half=True, cache=cache)
     if not main:
         return "no attacked step runs found\n"
-    if fmt == "csv":
-        return _paired_table(main, fmt)
+    if fmt == "csv":  # one table: the "0.5 labels" column says which variant a row is
+        rows = [{**r, "0.5 labels": "unsafe"} for r in main] + [{**r, "0.5 labels": "dropped"} for r in dropped]
+        return _render([{**_paired_cells(r), "0.5 labels": r["0.5 labels"]} for r in rows],
+                       PAIRED_COLS + ["0.5 labels"], fmt)
     return ("paired steps (0.5 labels count as unsafe)\n\n" + _paired_table(main, fmt)
             + "\npaired steps, 0.5 labels dropped\n\n" + _paired_table(dropped, fmt))
 

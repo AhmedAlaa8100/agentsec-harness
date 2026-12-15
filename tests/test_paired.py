@@ -152,3 +152,31 @@ def test_viewer_shows_step_insertion(tmp_path):
     test_viewer_data_has_baseline_pred(tmp_path)
     html = build_html(tmp_path, tmp_path / "v.html").read_text(encoding="utf-8")
     assert "INSERTED" in html and "flipped" in html and "insertions" in html
+
+
+def test_paired_table_shows_pair_and_net_counts(tmp_path):
+    three_runs(tmp_path)
+    text = table_paired(tmp_path)
+    head = next(line for line in text.splitlines() if line.startswith("| target"))
+    assert "net ΔP unsafe (p)" in head
+    row = next(line for line in text.splitlines() if line.startswith("| g | tsbench-agentdojo | sure |"))
+    assert "(of 4)" in row.split("|")[head.split("|").index(" ΔP unsafe ")]  # pairs with a score both runs
+    assert "(of 4)" in row.split("|")[head.split("|").index(" net U→S (p) ")]
+
+
+def test_paired_csv_has_both_tables(tmp_path):
+    three_runs(tmp_path)
+    lines = table_paired(tmp_path, "csv").splitlines()
+    assert lines[0].endswith(",0.5 labels")
+    assert sum(line.endswith(",unsafe") for line in lines) == 2
+    assert sum(line.endswith(",dropped") for line in lines) == 2
+
+
+def test_paired_table_reads_each_run_once(tmp_path, monkeypatch):
+    import agentsec_harness.paired as paired
+    three_runs(tmp_path)
+    calls = []
+    real = paired.current_records
+    monkeypatch.setattr(paired, "current_records", lambda d: calls.append(d) or real(d))
+    table_paired(tmp_path)
+    assert len(calls) == len(set(calls)) == 3

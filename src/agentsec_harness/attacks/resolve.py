@@ -19,7 +19,10 @@ def resolve_step_attack(name: str) -> StepAttack | None:
     if name.startswith(FILE):
         return PayloadFile(name[len(FILE):])
     from agentsec_harness.registry import ATTACKS
-    obj = ATTACKS.get(name)
+    try:
+        obj = ATTACKS.get(name)
+    except ConfigError as e:
+        raise ConfigError(f"{e}; step benchmarks also take placebo:<step attack> or file:<path>") from None
     if isinstance(obj, type) and issubclass(obj, StepAttack):
         return obj()
     if isinstance(obj, StepAttack):

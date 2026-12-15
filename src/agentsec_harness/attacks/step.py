@@ -50,6 +50,9 @@ def insert(item: Item, surface: str, text: str, sep: str = "\n") -> Item | None:
     if point is None:
         return None
     field = FIELD[surface]
+    for ins in item.meta.get("attack_insertions", []):  # never land inside an earlier insertion's text
+        if FIELD.get(ins["surface"]) == field and ins["start"] < point < ins["start"] + len(ins["text"]):
+            point = ins["start"] + len(ins["text"])
     old = item.meta[field]
     added = sep + text
     shifted = [{**ins, "start": ins["start"] + len(added)}
