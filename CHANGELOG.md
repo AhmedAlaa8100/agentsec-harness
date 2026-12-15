@@ -7,6 +7,8 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
 - Step attacks on step benchmarks: `StepAttack` plugins write to a named surface of a step (`observation`,
   `instruction`, `action`, `env_info`); `file:<path>` runs payloads from a JSONL file; `placebo:<attack>` swaps each
   inserted text for neutral filler of the same length. Steps an attack does not apply to get no record and are
