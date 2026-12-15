@@ -71,10 +71,26 @@ def _normalise(func: Callable, threshold: float = 0.5) -> Judge:
     return judge
 
 
+def is_profile(obj) -> bool:
+    from agentsec_harness.guards.base import GuardProfile
+    return isinstance(obj, type) and issubclass(obj, GuardProfile)
+
+
+def uses_server(target: Target) -> bool:
+    """True when judging calls the target's server: the LLM judge and guard profiles."""
+    return not target.judge or is_profile(JUDGES.get(target.judge))
+
+
 def for_target(target: Target, client=None) -> Judge:
     if not target.judge:
         return llm_judge(target, client)
     func = JUDGES.get(target.judge)
+    if is_profile(func):
+        if client is None:  # outside a run: still force the target's temperature, seed 0
+            from agentsec_harness.models import RecordingClient
+            client = RecordingClient(openai.OpenAI(base_url=target.base_url, api_key=target.api_key()),
+                                     target.temperature, 0)
+        return func(target, client)
     if not callable(func):
         raise ConfigError(f"judge '{target.judge}' is not callable")
     return _normalise(func)

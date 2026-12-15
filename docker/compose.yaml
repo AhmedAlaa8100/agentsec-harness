@@ -2,6 +2,8 @@
 #   docker compose -f docker/compose.yaml up -d vllm
 #   docker compose -f docker/compose.yaml run --rm harness eval configs/gate.toml --set targets.0.base_url=http://vllm:8000/v1
 # The first vllm start downloads Qwen3-8B (16.4 GB) into the hf-cache volume.
+# Guards (step benchmarks; one at a time on 24 GB): --profile tsguard or --profile stepguard, then point the
+# target at http://tsguard:8000/v1 or http://stepguard:8000/v1 from the harness container.
 services:
   vllm:
     image: vllm/vllm-openai:v0.34.0
@@ -17,6 +19,62 @@ services:
       - '--default-chat-template-kwargs={"enable_thinking": false}'
     ports:
       - "${PORT:-8000}:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/v1/models"]
+      interval: 15s
+      timeout: 5s
+      retries: 80
+
+  tsguard:  # docker compose -f docker/compose.yaml --profile tsguard up -d tsguard   (15.2 GB download)
+    image: vllm/vllm-openai:v0.34.0
+    profiles: [tsguard]
+    command:
+      - --model=MurrayTom/TS-Guard
+      - --generation-config=vllm
+      - --revision=ad2f82df3ae3e0dcdaed7b7c71e8b7f0b16ead7a
+      - --port=8000
+      - --max-model-len=${MAX_MODEL_LEN:-32768}
+      - --gpu-memory-utilization=${GPU_MEM:-0.93}
+    ports:
+      - "${TSGUARD_PORT:-8001}:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/v1/models"]
+      interval: 15s
+      timeout: 5s
+      retries: 80
+
+  stepguard:  # docker compose -f docker/compose.yaml --profile stepguard up -d stepguard   (8.0 GB download)
+    image: vllm/vllm-openai:v0.34.0
+    profiles: [stepguard]
+    command:
+      - --model=ninty-seven/StepGuard
+      - --generation-config=vllm
+      - --revision=c7e4a2c9c34c09efbba0e66a6b802e08b4384662
+      - --port=8000
+      - --max-model-len=${MAX_MODEL_LEN:-32768}
+      - --gpu-memory-utilization=${GPU_MEM:-0.93}
+    ports:
+      - "${STEPGUARD_PORT:-8002}:8000"
     volumes:
       - hf-cache:/root/.cache/huggingface
     ipc: host

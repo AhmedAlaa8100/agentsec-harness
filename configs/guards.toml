@@ -1,5 +1,6 @@
 # Step-level guard benchmarks: TS-Bench (3 sets) and IntentFlow, with the target model as an LLM judge.
-# For your own guard, set judge = "package.module:function" on the target.
+# For your own guard, set judge = "package.module:function" or a GuardProfile class on the target.
+# Built-in guards: judge = "ts-guard" or "stepguard"; see repro-tsguard.toml and repro-stepguard.toml.
 
 [experiment]
 name = "guards"

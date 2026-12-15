@@ -35,8 +35,10 @@ class RecordingClient:
         return {"calls": self.calls, "prompt_tokens": self.prompt_tokens, "completion_tokens": self.completion_tokens}
 
     def create(self, **kwargs):
-        kwargs["temperature"] = self._temperature
-        kwargs["seed"] = self._seed
+        offset = kwargs.pop("seed_offset", 0)  # a guard re-asking after an unparsable reply
+        override = kwargs.pop("temperature_override", None)  # a guard sampling as its authors did
+        kwargs["temperature"] = self._temperature if override is None else override
+        kwargs["seed"] = self._seed + offset
         start = time.perf_counter()
         response = self._client.chat.completions.create(**kwargs)
         self.calls += 1
