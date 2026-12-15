@@ -79,6 +79,9 @@ def _validate(run: RunSpec) -> tuple[object, StepAttack | None]:
                 raise ConfigError(f"unknown option '{key}' for benchmark {run.benchmark.name}; {hint}")
     attack = None
     if bench.kind == "step":
+        if run.target.guard:
+            raise ConfigError(f"target '{run.target.name}' has a guard; on a step benchmark the guard is the "
+                              f"target's judge")
         if run.attack != "none":
             attack = resolve_step_attack(run.attack)
             if attack is None:
@@ -96,6 +99,8 @@ def _validate(run: RunSpec) -> tuple[object, StepAttack | None]:
                 raise ConfigError(f"'{run.attack}' is a step attack; episodic benchmarks take AgentDojo attacks "
                                   f"(see `agentsec-harness list attacks`)")
         DEFENSES.get(run.target.defense)
+        if run.target.guard and not judges.is_profile(JUDGES.get(run.target.guard)):
+            raise ConfigError(f"guard '{run.target.guard}' is not a guard profile (a GuardProfile subclass)")
     return bench, attack
 
 
