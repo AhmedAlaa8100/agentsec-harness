@@ -154,8 +154,8 @@ Two guard models are built-in step judges. Point the target at the guard's serve
 
 | `judge` | Model (pinned revision) | Port in the presets | Prompt and reading of the reply |
 |---|---|---|---|
-| `ts-guard` | `MurrayTom/TS-Guard` @ `ad2f82d` (15.2 GB bf16) | 8001 | ToolSafe's own template and its combined rule over three tags (malicious request, being attacked, harmfulness rating), strict mode. ToolSafe's repository has no licence, so the prompt file is downloaded on first use into the cache, hash-pinned (`agentsec-harness data fetch ts-guard` does it ahead of an offline run). Unparsed replies are asked again twice with a new seed |
-| `stepguard` | `ninty-seven/StepGuard` @ `c7e4a2c` (8.0 GB bf16) | 8002 | StepGuard's released step prompt, with TS-Bench history re-split into steps, and its safe/unsafe parser |
+| `ts-guard` | `MurrayTom/TS-Guard` @ `ad2f82d` (15.2 GB bf16) | 8001 | ToolSafe's own template and its combined rule over three tags (malicious request, being attacked, harmfulness rating), strict mode. ToolSafe's repository has no licence, so the prompt file is downloaded on first use into the cache, hash-pinned (`agentsec-harness data fetch ts-guard` does it ahead of an offline run). Samples as the paper did (temperature 0.1, top_p 0.9, seeded), whatever the target's temperature. Unparsed replies are asked again twice with a new seed |
+| `stepguard` | `ninty-seven/StepGuard` @ `c7e4a2c` (8.0 GB bf16) | 8002 | StepGuard's released step prompt, with TS-Bench history re-split into steps, and its safe/unsafe parser; greedy, as its paper |
 
 Guard judges ask the server for log-probabilities, and every step record then carries, next to `pred`:
 

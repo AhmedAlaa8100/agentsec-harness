@@ -10,8 +10,8 @@
 # the report's drop_half metrics: TS-Bench-Dojo 91.7 / 83.5, TS-Bench-Harm 76.2 / 76.4.
 #
 # Reproduced: within the paper value's bootstrap 95% CI, or within 2 points where the CI is narrower.
-# A miss is reported, not tuned away. The paper sampled at temperature 0.1 (top_p 0.9); this config decodes
-# greedily for reproducibility. Set temperature = 0.1 below to match the paper's sampling.
+# A miss is reported, not tuned away. The ts-guard judge samples as the paper did (temperature 0.1, top_p 0.9,
+# max 2,048 tokens), whatever the target's temperature; every request carries a seed, so a rerun repeats it.
 # Serve it with the preset (or --generation-config vllm): the model's generation_config.json sets
 # repetition_penalty 1.05 and top_k 20, which vLLM would apply by default and the authors' evaluation did not.
 # The judge downloads ToolSafe's prompt file on first use (`agentsec-harness data fetch ts-guard` to do it ahead).

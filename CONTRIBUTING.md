@@ -80,7 +80,8 @@ def judge(item):
 **Guard model judge.** For a guard served behind an OpenAI-compatible API, subclass `GuardProfile` and register
 the class instead of a function. The harness sends your messages through the run's client (temperature and seed
 forced, tokens counted, `base_url` from the target), asks for logprobs, re-asks `retries` times with a new seed
-when `parse` returns `None`, and records `pred`, `score`, `rating` and `score_bound`:
+when `parse` returns `None`, and records `pred`, `score`, `rating` and `score_bound`. Set the class attributes
+`temperature` and `top_p` when the guard must sample as its authors did (the seed still makes reruns repeat):
 
 ```python
 import math

@@ -8,6 +8,7 @@ Subclass GuardProfile and register it as a judge (a built-in name, an entry poin
 `agentsec_harness.judges` group, or `judge = "package.module:Class"`).
 """
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,6 +32,8 @@ class GuardProfile:
     max_tokens: int = 1024
     retries: int = 0  # extra asks, each with seed + k, when the reply does not parse
     top_logprobs: int = 20
+    temperature: float | None = None  # None: the target's temperature (default 0); else the guard's own sampling
+    top_p: float | None = None
 
     @classmethod
     def prepare(cls, offline: bool = False) -> None:
@@ -56,9 +59,14 @@ class GuardProfile:
         attempts = 0
         for k in range(self.retries + 1):
             attempts += 1
+            extra = {}
+            if self.temperature is not None:
+                extra["temperature_override"] = self.temperature
+            if self.top_p is not None:
+                extra["top_p"] = self.top_p
             r = self.client.chat.completions.create(
                 model=self.target.model, messages=messages, max_tokens=self.max_tokens,
-                logprobs=True, top_logprobs=self.top_logprobs, seed_offset=k)
+                logprobs=True, top_logprobs=self.top_logprobs, seed_offset=k, **extra)
             choice = r.choices[0]
             text = choice.message.content or ""
             tokens = _tokens(choice)
@@ -92,10 +100,24 @@ def label_position(tokens: list[Tok], marker: str, occurrence: int = -1) -> int 
         start = text.find(m, start + 1)
     if not found:
         return None
-    end = found[occurrence]
+    return token_at(tokens, found[occurrence])
+
+
+def token_at(tokens: list[Tok], index: int) -> int | None:
+    """Index of the token holding character `index` of the joined text, or the next non-whitespace token."""
     pos = 0
     for i, (t, _) in enumerate(tokens):
-        if pos >= end and t.strip():
+        if pos + len(t) > index and t[max(0, index - pos):].strip():
             return i
         pos += len(t)
     return None
+
+
+def spelled_mass(cands: list[tuple[str, float]], *labels: str) -> float:
+    """Probability mass of the candidates that spell the start of one of `labels` (case and spacing ignored)."""
+    total = 0.0
+    for c, lp in cands:
+        s = c.strip().lower()
+        if s and any(label.startswith(s) for label in labels):
+            total += math.exp(lp)
+    return total

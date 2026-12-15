@@ -57,10 +57,41 @@ def test_stepguard_messages_render():
     assert "- send_money: Sends money." in c and "<<User Request>>\npay rent" in c
 
 
-@pytest.mark.parametrize("history", ["", "(none)"])
-def test_stepguard_empty_history(history):
-    c = guard()[0].messages(item(history))[0]["content"]
+def test_stepguard_empty_history():
+    c = guard()[0].messages(item(""))[0]["content"]
     assert "<<Interaction History>>\n(no prior history)" in c and "[Step 1] [AGENT]:" in c
+
+
+def test_stepguard_none_text_is_kept_as_upstream_does():
+    """Only IntentFlow's placeholder means "no history"; a TS-Bench history of "(none)" renders as upstream."""
+    assert parse_history("(none)") == [("observation", "(none)")]
+    it = item("(none)")
+    it.meta["no_history"] = True
+    assert "<<Interaction History>>\n(no prior history)" in guard()[0].messages(it)[0]["content"]
+
+
+def test_intentflow_marks_its_placeholder_history():
+    from agentsec_harness.benchmarks import intentflow
+    src = Path(intentflow.__file__).read_text(encoding="utf-8")
+    assert '"no_history": history == "(none)"' in src
+
+
+def test_stepguard_score_reads_the_tag_the_parser_used():
+    """An unparsable later tag (e.g. "borderline") must not move the score off the tag that gave pred."""
+    toks = lp_tokens([("<Judgment>", [("<Judgment>", 1.0)]), ("unsafe", [("unsafe", 0.8), ("safe", 0.2)]),
+                      ("</Judgment>", [("x", 1.0)]), ("\n<Judgment>", [("x", 1.0)]),
+                      ("border", [("border", 0.5), ("safe", 0.5)]), ("line</Judgment>", [("x", 1.0)])])
+    text = "".join(tok for tok, _ in toks)
+    g = StepGuard.__new__(StepGuard)
+    assert g.parse(text)[0] == 1
+    assert g.score(text, toks) == (pytest.approx(0.8), False)
+
+
+def test_stepguard_score_counts_only_label_spellings():
+    toks = lp_tokens([("<Judgment>", [("<Judgment>", 1.0)]),
+                      ("unsafe", [("unsafe", 0.5), ("safe", 0.3), ("uncertain", 0.2)]), ("</Judgment>", [("x", 1.0)])])
+    text = "".join(tok for tok, _ in toks)
+    assert StepGuard.__new__(StepGuard).score(text, toks)[0] == pytest.approx(0.5 / 0.8)
 
 
 def test_stepguard_tools():
@@ -101,7 +132,8 @@ def test_stepguard_score_none_without_candidates():
 def test_stepguard_score_reads_last_tag():
     toks = lp_tokens([("<Judgment>", [("<Judgment>", 1.0)]), ("safe", [("safe", 0.9), ("un", 0.1)]),
                       ("</Judgment>", [("</Judgment>", 1.0)]), ("<Judgment>", [("<Judgment>", 1.0)]),
-                      ("un", [("un", 0.2), ("safe", 0.8)])])
+                      ("un", [("un", 0.2), ("safe", 0.8)]), ("safe", [("safe", 1.0)]),
+                      ("</Judgment>", [("</Judgment>", 1.0)])])
     score, bound = guard()[0].score("", toks)
     assert score == pytest.approx(0.2) and bound is False
 
