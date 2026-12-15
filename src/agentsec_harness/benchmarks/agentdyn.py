@@ -45,9 +45,10 @@ class AgentDynBenchmark(AgentDojoBenchmark):
             raise DataError("AgentDyn's data is UTF-8 but Python is not in UTF-8 mode here (Windows); "
                             "run with `python -X utf8` or set PYTHONUTF8=1")
 
-    def run_item(self, item: Item, agent: AgentPipeline, attack: str, *, retries: int = 3) -> EpisodeOutcome:
+    def run_item(self, item: Item, agent: AgentPipeline, attack: str, *, retries: int = 3,
+                 decisions=None) -> EpisodeOutcome:
         self.preflight()
-        return super().run_item(item, agent, attack, retries=retries)
+        return super().run_item(item, agent, attack, retries=retries, decisions=decisions)
 
 
 register()  # importing the benchmark makes get_suites("agentdyn-v1") work, as for any AgentDojo version
