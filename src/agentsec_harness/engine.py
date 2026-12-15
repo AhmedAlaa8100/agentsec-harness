@@ -54,6 +54,8 @@ def scored_trace(messages, decisions) -> list:
     if decisions is None:
         return trace
     objs, ids = decisions.blocked(decisions.attempt)
+    # a blocked call whose object is gone (a defense copied the messages) falls back to its id
+    ids |= {o.id for o in objs if o.id is not None and not any(c is o for c in trace)}
     return [c for c in trace if not any(c is o for o in objs) and c.id not in ids]
 
 

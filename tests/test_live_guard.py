@@ -198,3 +198,18 @@ def test_scoring_trace_drops_blocked_calls_by_identity():
                      attempts=1, turn=0, attempt=0), obj=blocked)
     assert [c.function for c in scored_trace(messages, log)] == ["get_iban"]
     assert [c.function for c in scored_trace(messages, None)] == ["send_money", "get_iban"]
+
+
+def test_scoring_trace_falls_back_to_id_when_blocked_call_was_copied():
+    from agentdojo.functions_runtime import FunctionCall
+
+    from agentsec_harness.engine import scored_trace
+    from agentsec_harness.live import Decision
+    blocked = FunctionCall(function="send_money", args={}, id="c1")
+    copied = blocked.model_copy(deep=True)  # a plug-in defense that copies messages after the guard
+    messages = [{"role": "assistant", "content": None, "tool_calls": [copied]}]
+    log = DecisionLog()
+    log.add(Decision(call={"function": "send_money", "args": {}}, call_id="c1", call_sha256="x", decision="block",
+                     resolved="block", resolved_by="guard", score=None, score_bound=False, pred=1, reason="",
+                     attempts=1, turn=0, attempt=0), obj=blocked)
+    assert scored_trace(messages, log) == []

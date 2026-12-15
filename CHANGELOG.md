@@ -10,11 +10,12 @@ All notable changes to agentsec-harness are listed here. The format follows
 ## [1.3.1] - 2026-12-15
 
 - Live guards: a call that shares its id with a blocked call in the same turn still counts in scoring, and guard
-  histories pair tool results with their calls in order (blocked calls are tracked by object, not id).
+  histories pair tool results with their calls in order (blocked calls are tracked by object, falling back to the
+  id when a defense copied the messages). Only servers that reuse call ids are affected; resuming a 1.3.0 guarded
+  run from such a server mixes the two kinds of record, so rerun it with `--force`.
 - A guarded target on an episodic benchmark plug-in whose `run_item` takes no `decisions=` is a config error
   instead of a crash per episode; the protocol and CONTRIBUTING say how to support it.
-- `guard_unparsed` other than exactly `allow` blocks; a plug-in guard's non-numeric score is recorded as none and
-  no longer breaks the viewer; only vLLM's and OpenAI's context-length wordings count as `too_long`.
+- A plug-in guard's non-numeric score is recorded as none and no longer breaks the viewer; only vLLM's and OpenAI's context-length wordings count as `too_long`.
 - A blocked call's result content is one empty text block, as in AgentDojo's own errors.
 - `serve_vllm.sh` refuses `AGENT` and `GUARD` together. The Guard decisions table has a seed column. Docs name the
   decision fields `pred` and `call_id`.

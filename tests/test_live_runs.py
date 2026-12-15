@@ -101,3 +101,21 @@ def test_guard_on_benchmark_without_decisions_refused(tmp_path):
                        benchmarks=[BenchmarkSel(name="old-bench")])
     with pytest.raises(ConfigError, match="old-bench.*decisions"):
         run_experiment(s, dry_run=True)
+
+
+def test_guard_on_benchmark_with_var_keyword_run_item_accepted(tmp_path):
+    from agentsec_harness.registry import BENCHMARKS
+
+    class KwBench:
+        name, kind, default_system_message = "kw-bench", "episodic", "agentdojo"
+
+        def items(self, sel, attack):
+            return []
+
+        def run_item(self, item, agent, attack, **kw):
+            raise AssertionError("not reached")
+
+    BENCHMARKS.register("kw-bench", KwBench())
+    s = ExperimentSpec(name="exp", out=tmp_path / "runs", targets=[Target(name="g", model="m", **GUARDED)],
+                       benchmarks=[BenchmarkSel(name="kw-bench")])
+    run_experiment(s, dry_run=True)

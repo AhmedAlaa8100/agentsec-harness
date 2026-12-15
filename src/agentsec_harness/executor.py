@@ -102,7 +102,9 @@ def _validate(run: RunSpec) -> tuple[object, StepAttack | None]:
         DEFENSES.get(run.target.defense)
         if run.target.guard and not judges.is_profile(JUDGES.get(run.target.guard)):
             raise ConfigError(f"guard '{run.target.guard}' is not a guard profile (a GuardProfile subclass)")
-        if run.target.guard and "decisions" not in inspect.signature(bench.run_item).parameters:
+        params = inspect.signature(bench.run_item).parameters if run.target.guard else {}
+        if run.target.guard and "decisions" not in params and not any(
+                p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
             raise ConfigError(f"benchmark '{run.benchmark.name}' cannot run a live guard: its run_item takes no "
                               f"decisions= argument (see CONTRIBUTING.md)")
     return bench, attack

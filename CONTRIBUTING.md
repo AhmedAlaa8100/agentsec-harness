@@ -35,7 +35,7 @@ Without packaging, any name may also be written as `package.module:object` in a 
 module in `[experiment] load_modules`.
 
 **Benchmark.** An object with `name`, `kind` and, for episodic ones, `default_system_message`,
-`items(sel, attack) -> list[Item]` and `run_item(item, agent, attack, *, retries) -> EpisodeOutcome`.
+`items(sel, attack) -> list[Item]` and `run_item(item, agent, attack, *, retries, decisions=None) -> EpisodeOutcome`.
 Wrapping an AgentDojo-style suite set takes a few lines:
 
 ```python
