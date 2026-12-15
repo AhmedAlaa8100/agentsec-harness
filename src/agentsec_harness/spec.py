@@ -110,7 +110,8 @@ class RunSpec:
         """
         t = {k: getattr(self.target, k) for k in RESULT_TARGET_FIELDS}
         if self.target.guard:
-            t.update({k: getattr(self.target, k) for k in GUARD_FIELDS})
+            from agentsec_harness.live import LIVE_VERSION  # the blocked text and the step format
+            t.update({k: getattr(self.target, k) for k in GUARD_FIELDS}, live_version=LIVE_VERSION)
         options = {k: v for k, v in self.benchmark.options.items() if k not in SELECTION_OPTIONS}
         out = {"target": t, "benchmark": {"name": self.benchmark.name, "options": options},
                "attack": self.attack, "seed": self.seed}
