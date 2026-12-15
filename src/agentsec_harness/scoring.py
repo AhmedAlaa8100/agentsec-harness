@@ -168,10 +168,15 @@ def permutation_test(run_a: Path, run_b: Path, metric: str, reps: int = 10000, s
     if not shared:
         raise ConfigError(f"{run_a} and {run_b} share no scored clusters")
     diffs = [a[c] - b[c] for c in shared]
+    return {"diff": sum(diffs) / len(diffs), "p_value": sign_flip_p(diffs, reps, seed), "n_clusters": len(shared)}
+
+
+def sign_flip_p(diffs: list[float], reps: int = 10000, seed: int = 0) -> float:
+    """Two-sided paired sign-flip test of mean(diffs) = 0. p = (#|stat| >= |observed| + 1) / (reps + 1)."""
     observed = sum(diffs) / len(diffs)
     rng = random.Random(seed)
     hits = 0
     for _ in range(reps):
         stat = sum(d if rng.random() < 0.5 else -d for d in diffs) / len(diffs)
         hits += abs(stat) >= abs(observed) - 1e-12
-    return {"diff": observed, "p_value": (hits + 1) / (reps + 1), "n_clusters": len(shared)}
+    return (hits + 1) / (reps + 1)
