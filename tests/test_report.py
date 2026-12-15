@@ -93,7 +93,7 @@ def test_report_guard_table(tmp_path):
     guarded_run(root / "g" / "agentdojo" / "none", "seed0", quantization="fp8")
     out = table(root)
     assert "Guard decisions" in out and "| " + " | ".join(GUARD_COLS) + " |" in out
-    assert "| g (guard fp8) | agentdojo | none | 3 | 7 | 0.29" in out
+    assert "| g (guard fp8) | agentdojo | none | 0 | 3 | 7 | 0.29" in out  # seed column after attack
 
 
 def test_report_without_guards_has_no_guard_table(tmp_path):

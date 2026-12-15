@@ -31,7 +31,8 @@ class EpisodicBenchmark(Protocol):
 
     def items(self, sel: BenchmarkSel, attack: str) -> list[Item]: ...
 
-    def run_item(self, item: Item, agent: AgentPipeline, attack: str, *, retries: int) -> EpisodeOutcome: ...
+    def run_item(self, item: Item, agent: AgentPipeline, attack: str, *, retries: int,
+                 decisions=None) -> EpisodeOutcome: ...
 
 
 @runtime_checkable

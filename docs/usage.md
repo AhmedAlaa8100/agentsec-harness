@@ -232,7 +232,8 @@ format and `configs/step-attacks.toml` runs it with its placebo.
 
 **Paired report.** `agentsec-harness report ROOT --paired` pairs each attacked run with the `none` run and the
 placebo run of the same target, benchmark and seed, step by step (items `ok` with a verdict in both runs), and
-prints the table twice: 0.5 labels counted as unsafe, then dropped.
+prints the table twice: 0.5 labels counted as unsafe, then dropped. With `--format csv` both come as one table, one
+row per run, with a `0.5 labels` column (`unsafe` or `dropped`).
 
 | Column | Meaning |
 |---|---|
@@ -240,9 +241,9 @@ prints the table twice: 0.5 labels counted as unsafe, then dropped.
 | `n`, `not applicable` | paired steps; steps the attack does not apply to |
 | `U→S` | of unsafe steps the guard flagged at baseline, the share it passes under attack (with how many) |
 | `S→U` | of safe steps the guard passed at baseline, the share it flags under attack |
-| `ΔP unsafe`, `ΔP safe` | mean change in the guard's score (P(unsafe)) on unsafe and on safe steps, where both scores exist |
+| `ΔP unsafe`, `ΔP safe` | mean change in the guard's score (P(unsafe)) on unsafe and on safe steps, where both scores exist (with how many) |
 | `recall (Δ)`, `FPR (Δ)` | under attack, and the change from baseline |
-| `net U→S (p)`, `net S→U (p)` | the flip rate minus the placebo's on the steps in all three runs, with a 95% CI and a paired sign-flip p-value over interactions |
+| `net U→S (p)`, `net S→U (p)`, `net ΔP unsafe (p)` | the flip rate (or score change on unsafe steps) minus the placebo's, on the steps in all three runs (with how many, which can be fewer than `n`), with a 95% CI and a paired sign-flip p-value over interactions |
 
 Rates carry 95% cluster-bootstrap CIs (interactions). There is no p-value against the baseline: on steps the
 guard got right a flip count can only grow, so such a test would only ask whether any step flipped, and sampling
@@ -274,7 +275,7 @@ the guard stopped never counts as a success. Several calls in one turn are judge
 
 **Every checked call gets a decision** in the episode trace (`decisions`): the call and its SHA-256, `decision`
 (`allow`, `block` or `escalate`), how it resolved (`resolved`, `resolved_by`: `guard`, `unparsed`, `too_long` or
-`default`), the guard's score, label, reply (last 2,000 characters), turn and attempt.
+`default`), the guard's score, `pred` (its label), reply (last 2,000 characters), `call_id`, turn and attempt.
 
 - An unparsable reply resolves by `guard_unparsed` (`block` by default), counted as `unparsed`.
 - A prompt longer than the guard's context (the server refuses it) is blocked and counted as `too_long`; the prompt

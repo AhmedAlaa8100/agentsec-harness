@@ -17,6 +17,10 @@ AGENT_FLAGS=()
 # Guards: ignore the model's generation_config.json (TS-Guard's sets repetition_penalty 1.05 and top_k 20, which
 # vLLM would otherwise apply to every request and which the guards' own evaluations did not use).
 GUARD_FLAGS=(--generation-config vllm)
+if [ -n "${AGENT:-}" ] && [ -n "${GUARD:-}" ]; then
+  echo "set AGENT and GUARD in separate commands: one server each" >&2
+  exit 2
+fi
 case "${AGENT:-}" in
   "") ;;
   qwen3-8b-fp8)

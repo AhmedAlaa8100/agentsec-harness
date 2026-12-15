@@ -149,3 +149,8 @@ def test_compose_agent_guard_profile():
     assert "--kv-cache-dtype=fp8" in agent["command"] and "--max-model-len=32768" in agent["command"]
     assert "--gpu-memory-utilization=0.38" in guard["command"] and "--max-model-len=8192" in guard["command"]
     assert guard["depends_on"] == {"agent-fp8": {"condition": "service_healthy"}}
+
+
+def test_serve_refuses_agent_and_guard_together():
+    out = _serve({"AGENT": "qwen3-8b-fp8", "GUARD": "stepguard"})
+    assert out.returncode == 2 and "AGENT and GUARD" in out.stderr

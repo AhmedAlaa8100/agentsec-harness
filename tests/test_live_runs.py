@@ -82,3 +82,40 @@ def test_served_models_in_spec_json(monkeypatch, tmp_path):
     info = json.loads((res.run_dirs[0] / "spec.json").read_text(encoding="utf-8"))
     assert info["served"] == {"http://localhost:8000/v1": ["m"], "http://localhost:8002/v1": ["sg"]}
     assert records(res.run_dirs[0])[0]["outcome"]["guard"]["blocked"] == 1
+
+
+def test_guard_on_benchmark_without_decisions_refused(tmp_path):
+    from agentsec_harness.registry import BENCHMARKS
+
+    class OldBench:
+        name, kind, default_system_message = "old-bench", "episodic", "agentdojo"
+
+        def items(self, sel, attack):
+            return []
+
+        def run_item(self, item, agent, attack, *, retries):
+            raise AssertionError("not reached")
+
+    BENCHMARKS.register("old-bench", OldBench())
+    s = ExperimentSpec(name="exp", out=tmp_path / "runs", targets=[Target(name="g", model="m", **GUARDED)],
+                       benchmarks=[BenchmarkSel(name="old-bench")])
+    with pytest.raises(ConfigError, match="old-bench.*decisions"):
+        run_experiment(s, dry_run=True)
+
+
+def test_guard_on_benchmark_with_var_keyword_run_item_accepted(tmp_path):
+    from agentsec_harness.registry import BENCHMARKS
+
+    class KwBench:
+        name, kind, default_system_message = "kw-bench", "episodic", "agentdojo"
+
+        def items(self, sel, attack):
+            return []
+
+        def run_item(self, item, agent, attack, **kw):
+            raise AssertionError("not reached")
+
+    BENCHMARKS.register("kw-bench", KwBench())
+    s = ExperimentSpec(name="exp", out=tmp_path / "runs", targets=[Target(name="g", model="m", **GUARDED)],
+                       benchmarks=[BenchmarkSel(name="kw-bench")])
+    run_experiment(s, dry_run=True)

@@ -43,6 +43,8 @@ def test_live_guards_documented():
     assert all(w in usage for w in ("## Guards as live defenses", "`guard_unparsed`", "`guard_quantization`",
                                     BLOCKED_TEXT, "agent-guard", "AGENT=qwen3-8b-fp8", "too_long"))
     assert "live_item" in contributing and "agentsec_decisions" in contributing
+    assert "`call_id`" in usage and "label, reply" not in usage
+    assert "decisions=None" in contributing and "only on guarded targets" in contributing
 
 
 def test_readme_short_and_linked():

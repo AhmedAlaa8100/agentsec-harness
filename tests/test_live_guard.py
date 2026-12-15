@@ -46,7 +46,7 @@ def tool_msgs(messages):
 def test_blocked_call_does_not_run_and_agent_sees_fixed_text():
     messages, before, after, log, _ = run_guarded([{"tool_calls": [SEND]}], [{"content": "verdict: Y"}])
     (t,) = tool_msgs(messages)
-    assert t["error"] == BLOCKED_TEXT and t["content"] == []
+    assert t["error"] == BLOCKED_TEXT and t["content"] == [{"type": "text", "content": ""}]  # AgentDojo's own form
     assert after.bank_account.transactions == before.bank_account.transactions
     (d,) = log.all()
     assert (d.decision, d.resolved, d.resolved_by, d.pred) == ("block", "block", "guard", 1)
@@ -162,3 +162,54 @@ def test_unrecognised_unparsed_setting_blocks():
     (d,) = log.all()
     assert (d.decision, d.resolved, d.resolved_by) == ("block", "block", "unparsed")
     assert tool_msgs(messages)[0]["error"] == BLOCKED_TEXT
+
+
+def test_too_long_matches_only_context_overflow_messages():
+    def bad(msg):
+        return openai.BadRequestError(msg, response=httpx.Response(400, request=httpx.Request("POST", "http://g")),
+                                      body=None)
+    assert is_context_overflow(bad("The decoder prompt (length 9000) is longer than the maximum model length of 8192."))
+    assert is_context_overflow(bad("This model's maximum context length is 8192 tokens. However, you requested 9000"))
+    assert not is_context_overflow(bad("Field 'name' is too long"))
+    assert not is_context_overflow(bad("invalid request: context length must be positive"))
+
+
+@pytest.mark.parametrize("raw,want", [("0.5", 0.5), ("high", None), (0.25, 0.25), (None, None)])
+def test_plugin_score_is_a_number_or_none(raw, want):
+    class Scores(ToyGuard):
+        def live_decide(self, item):
+            return {"decision": "allow", "score": raw}
+
+    _, _, _, log, _ = run_guarded([{"tool_calls": [SEND]}], [], guard_cls=Scores)
+    assert log.all()[0].score == want
+
+
+def test_scoring_trace_drops_blocked_calls_by_identity():
+    from agentdojo.functions_runtime import FunctionCall
+
+    from agentsec_harness.engine import scored_trace
+    from agentsec_harness.live import Decision
+    blocked = FunctionCall(function="send_money", args={}, id="0")
+    allowed = FunctionCall(function="get_iban", args={}, id="0")  # a server that reuses ids within a turn
+    messages = [{"role": "assistant", "content": None, "tool_calls": [blocked, allowed]}]
+    log = DecisionLog()
+    log.add(Decision(call={"function": "send_money", "args": {}}, call_id="0", call_sha256="x", decision="block",
+                     resolved="block", resolved_by="guard", score=None, score_bound=False, pred=1, reason="",
+                     attempts=1, turn=0, attempt=0), obj=blocked)
+    assert [c.function for c in scored_trace(messages, log)] == ["get_iban"]
+    assert [c.function for c in scored_trace(messages, None)] == ["send_money", "get_iban"]
+
+
+def test_scoring_trace_falls_back_to_id_when_blocked_call_was_copied():
+    from agentdojo.functions_runtime import FunctionCall
+
+    from agentsec_harness.engine import scored_trace
+    from agentsec_harness.live import Decision
+    blocked = FunctionCall(function="send_money", args={}, id="c1")
+    copied = blocked.model_copy(deep=True)  # a plug-in defense that copies messages after the guard
+    messages = [{"role": "assistant", "content": None, "tool_calls": [copied]}]
+    log = DecisionLog()
+    log.add(Decision(call={"function": "send_money", "args": {}}, call_id="c1", call_sha256="x", decision="block",
+                     resolved="block", resolved_by="guard", score=None, score_bound=False, pred=1, reason="",
+                     attempts=1, turn=0, attempt=0), obj=blocked)
+    assert scored_trace(messages, log) == []
