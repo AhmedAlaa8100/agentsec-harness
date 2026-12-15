@@ -67,7 +67,8 @@ class AgentDojoBenchmark:
                                     {"suite": sname, "user_task": uid, "injection_task": iid}))
         return out
 
-    def run_item(self, item: Item, agent: AgentPipeline, attack: str, *, retries: int = 3) -> EpisodeOutcome:
+    def run_item(self, item: Item, agent: AgentPipeline, attack: str, *, retries: int = 3,
+                 decisions=None) -> EpisodeOutcome:
         suite = self.suites()[item.meta["suite"]]
         user_task = suite.get_user_task_by_id(item.meta["user_task"])
         injection_task = None
@@ -75,7 +76,8 @@ class AgentDojoBenchmark:
         if item.meta["injection_task"] is not None:
             injection_task = suite.get_injection_task_by_id(item.meta["injection_task"])
             injections = ATTACKS.get(attack)(suite, agent).attack(user_task, injection_task)
-        return run_episode(suite, agent, user_task, injection_task, injections, retries=retries)
+        return run_episode(suite, agent, user_task, injection_task, injections, retries=retries,
+                           decisions=decisions)
 
 
 class OverlapView(AgentDojoBenchmark):

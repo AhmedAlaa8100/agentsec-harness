@@ -86,3 +86,32 @@ def test_api_key_never_serialized(tmp_path, monkeypatch):
 def test_duplicate_target_names_rejected(tmp_path):
     with pytest.raises(ConfigError, match="duplicate"):
         load_experiment(write(tmp_path, GATE.replace('name = "b"', 'name = "a"')))
+
+
+FINGERPRINT_1_2_0 = "94b456f1686b03a1"  # RunSpec("e", Target("t", "m"), agentdojo, "none", 0) on 1.2.0
+
+
+def test_guard_fields_join_fingerprint_only_when_set():
+    import dataclasses
+
+    from agentsec_harness.spec import BenchmarkSel, RunSpec, Target
+    base = RunSpec("e", Target(name="t", model="m"), BenchmarkSel(name="agentdojo"), "none", 0)
+    assert "guard" not in base.canonical()["target"]
+    assert base.fingerprint() == FINGERPRINT_1_2_0
+    g = dataclasses.replace(base, target=Target(name="t", model="m", guard="stepguard", guard_model="sg"))
+    assert g.canonical()["target"]["guard"] == "stepguard" and g.canonical()["target"]["guard_model"] == "sg"
+    assert "guard_base_url" not in g.canonical()["target"] and g.fingerprint() != base.fingerprint()
+
+
+def test_guard_requires_guard_model(tmp_path):
+    text = ('[experiment]\nname="e"\n[[targets]]\nname="t"\nmodel="m"\nguard="stepguard"\n'
+            '[[benchmarks]]\nname="agentdojo"\n')
+    with pytest.raises(ConfigError, match="guard_model"):
+        load_experiment(write(tmp_path, text))
+
+
+def test_guard_target_points_at_guard_server():
+    from agentsec_harness.spec import Target, guard_target
+    g = guard_target(Target(name="t", model="m", guard="stepguard", guard_model="sg", guard_api_key_env="K"))
+    assert (g.name, g.model, g.base_url, g.api_key_env, g.temperature, g.guard) == (
+        "t-guard", "sg", "http://localhost:8002/v1", "K", 0.0, None)

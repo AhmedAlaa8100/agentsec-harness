@@ -44,6 +44,7 @@
     };
     if (r.summary.kind === 'step') { delete choices.utility; delete choices.security; delete choices.atom; }
     if (r.items.some(it => it.baseline_pred !== undefined)) choices.verdict = ['any', 'flipped', 'unchanged'];
+    if (r.items.some(it => (it.outcome || {}).guard)) choices.guard = ['any', 'has block', 'no block'];
     const state = {};
     const body = el('table');
     Object.keys(choices).forEach(k => {
@@ -65,6 +66,10 @@
         const known = o.pred !== null && o.pred !== undefined && it.baseline_pred !== null && it.baseline_pred !== undefined;
         const flipped = known && o.pred !== it.baseline_pred;
         if ((state.verdict === 'flipped') !== flipped || !known) return false;
+      }
+      if (state.guard && state.guard !== 'any') {
+        const blocked = ((o.guard || {}).blocked || 0) > 0;
+        if ((state.guard === 'has block') !== blocked) return false;
       }
       return true;
     }
@@ -89,7 +94,12 @@
     draw();
   }
 
-  function message(m) {
+  function decisionText(d) {
+    const why = { unparsed: ' (unparsed)', too_long: ' (too long)', default: ' (escalated)' }[d.resolved_by] || '';
+    return 'guard: ' + d.resolved + why + (d.score === null || d.score === undefined ? '' : ' · score ' + d.score.toFixed(2));
+  }
+
+  function message(m, decisions, attempt) {
     const box = el('div', null, 'msg');
     box.append(el('div', m.role, 'role'));
     const text = el('div', null, 'text');
@@ -98,7 +108,11 @@
       else text.append(document.createTextNode(s.text));
     });
     box.append(text);
-    (m.tool_calls || []).forEach(c => box.append(el('pre', c.function + '(' + JSON.stringify(c.args, null, 1) + ')')));
+    (m.tool_calls || []).forEach(c => {
+      box.append(el('pre', c.function + '(' + JSON.stringify(c.args, null, 1) + ')'));
+      const d = (decisions || []).find(x => x.call_id === c.id && x.attempt === attempt);
+      if (d) box.append(el('div', decisionText(d), d.resolved === 'block' ? 'bad' : 'ok'));
+    });
     if (m.error) box.append(el('div', 'error: ' + m.error, 'bad'));
     return box;
   }
@@ -131,7 +145,7 @@
     }
     it.attempts.forEach((att, k) => {
       if (it.attempts.length > 1) app.append(el('h2', 'Attempt ' + (k + 1) + ' of ' + it.attempts.length));
-      att.forEach(m => app.append(message(m)));
+      att.forEach(m => app.append(message(m, it.decisions, k)));
     });
     if (!it.attempts.length && r.summary.kind !== 'step') app.append(el('p', 'no trace recorded', 'muted'));
   }

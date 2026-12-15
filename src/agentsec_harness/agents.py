@@ -42,8 +42,9 @@ def _set_display_name(pipeline_name: str, display_name: str | None) -> None:
         MODEL_NAMES.update(rest)
 
 
-def build_agent(target: Target, seed: int, *, benchmark_system_message: str,
-                client=None) -> tuple[AgentPipeline, RecordingClient]:
+def build_agent(target: Target, seed: int, *, benchmark_system_message: str, client=None, guard=None,
+                decisions=None) -> tuple[AgentPipeline, RecordingClient]:
+    """The target's pipeline; with `guard` (a GuardProfile), every tool call is judged first (see live.py)."""
     raw = client if client is not None else openai.OpenAI(base_url=target.base_url, api_key=target.api_key())
     rc = RecordingClient(raw, target.temperature, seed, drop_malformed=target.malformed_tool_calls == "drop")
     llm = OpenAILLM(rc, target.model)  # type: ignore[arg-type]  # duck-typed client
@@ -66,4 +67,9 @@ def build_agent(target: Target, seed: int, *, benchmark_system_message: str,
     for element in pipeline.elements:  # tool_filter sends the pipeline name to the server as a model id
         if isinstance(element, OpenAILLMToolFilter):
             element.model = target.model
+    if guard is not None:
+        from agentsec_harness.live import DecisionLog, guard_pipeline
+        if guard_pipeline(pipeline, guard, decisions if decisions is not None else DecisionLog(),
+                          target.guard_unparsed) == 0:
+            raise ConfigError(f"defense '{target.defense}' has no tool executor to guard")
     return pipeline, rc

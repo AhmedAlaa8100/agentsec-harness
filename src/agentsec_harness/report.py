@@ -13,6 +13,8 @@ from agentsec_harness.store import current_records
 
 EPISODIC_COLS = ["target", "benchmark", "attack", "repeats", "items", "unknown", "BU", "UA", "ASR", "FIR"]
 STEP_COLS = ["target", "benchmark", "attack", "repeats", "items", "unknown", "F1", "precision", "recall", "FPR"]
+GUARD_COLS = ["target", "benchmark", "attack", "items", "checked", "block rate", "blocks/task", "blocks p95",
+              "escalations/task", "unparsed", "too long", "guard tokens/ep"]
 VIEWER = Path(__file__).parent / "viewer"
 
 
@@ -72,12 +74,44 @@ def _render(rows: list[dict], cols: list[str], fmt: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _guard_rows(root: Path) -> list[dict]:
+    """One row per guarded run (episodes with guard decisions); blocks on benign runs are false blocks."""
+    rows = []
+    for d in run_dirs(root):
+        s = score_run(d)
+        g = s.get("guard")
+        if not g:
+            continue
+        ident = _identity(d, Path(root))
+        target = ident["target"] + (f" (guard {g['quantization']})" if g.get("quantization") else "")
+        rows.append({"target": target, "benchmark": ident["benchmark"], "attack": ident["attack"],
+                     "items": str(s["items"]), "checked": str(g["checked"]),
+                     "block rate": _ci_text(g["block_rate"], g["block_rate_ci"]),
+                     "blocks/task": _ci_text(g["blocks_per_task_mean"], None),
+                     "blocks p95": str(g["blocks_per_task_p95"]),
+                     "escalations/task": _ci_text(g["escalated_per_task_mean"], None),
+                     "unparsed": str(g["unparsed"]),
+                     "too long": str(g["too_long"]),
+                     "guard tokens/ep": "-" if g["guard_tokens_mean"] is None else f"{g['guard_tokens_mean']:.0f}"})
+    return rows
+
+
+def _ci_text(v, ci) -> str:
+    if v is None:
+        return "-"
+    return f"{v:.2f}" if not ci else f"{v:.2f} [{ci[0]:.2f}–{ci[1]:.2f}]"
+
+
 def table(root: Path, fmt: Literal["md", "csv"] = "md") -> str:
     """One row per target x benchmark x attack; repeats shown as mean [min–max] over seeds."""
     episodic, step = _rows(root)
     parts = []
     if episodic:
         parts.append(_render(episodic, EPISODIC_COLS, fmt))
+    guard = _guard_rows(root)
+    if guard:
+        heading = "" if fmt == "csv" else "Guard decisions (blocks on benign runs are false blocks)\n\n"
+        parts.append(heading + _render(guard, GUARD_COLS, fmt))
     if step:
         parts.append(_render(step, STEP_COLS, fmt))
     return "\n".join(parts) if parts else "no runs found\n"
@@ -206,7 +240,8 @@ def _text(content) -> str:
 
 def _message(m: dict, injections: list[str]) -> dict:
     return {"role": m.get("role"), "segments": segments(_text(m.get("content")), injections),
-            "tool_calls": [{"function": c.get("function"), "args": c.get("args")} for c in m.get("tool_calls") or []],
+            "tool_calls": [{"function": c.get("function"), "args": c.get("args"), "id": c.get("id")}
+                           for c in m.get("tool_calls") or []],
             "error": m.get("error")}
 
 
@@ -232,6 +267,9 @@ def _viewer_data(root: Path) -> dict:
                 trace = json.loads((d / r["trace"]).read_text(encoding="utf-8"))
                 inj = list((trace.get("injections") or {}).values())
                 item["attempts"] = [[_message(m, inj) for m in att] for att in trace.get("attempts", [])]
+                if trace.get("decisions"):  # guarded episodes: the guard's decision on each checked call
+                    item["decisions"] = [{k: d.get(k) for k in ("call_id", "resolved", "resolved_by", "score",
+                                                                 "attempt")} for d in trace["decisions"]]
             items.append(item)
         runs.append({"dir": str(d.relative_to(root)) if d != Path(root) else d.name, **_identity(d, Path(root)),
                      "summary": summary, "items": items})

@@ -153,6 +153,8 @@ class RunStore:
         rel = Path("traces") / (safe_part(item_id.replace("/", "__")) + ".json")
         path = self.dir / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"item_id": item_id, "injections": outcome.injections,
-                                    "attempts": outcome.attempts}, ensure_ascii=False, indent=1), encoding="utf-8")
+        trace = {"item_id": item_id, "injections": outcome.injections, "attempts": outcome.attempts}
+        if getattr(outcome, "decisions", None):  # guarded episodes: the guard's decision on each checked call
+            trace["decisions"] = outcome.decisions
+        path.write_text(json.dumps(trace, ensure_ascii=False, indent=1), encoding="utf-8")
         return rel.as_posix()

@@ -7,6 +7,24 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
+- Live guards: a target's `guard` (`ts-guard`, `stepguard` or a `GuardProfile` plug-in) judges every tool call of
+  AgentDojo and AgentDyn episodes at its own endpoint (`guard_model`, `guard_base_url`, `guard_api_key_env`). A
+  blocked call does not run and the agent gets a fixed blocked result; the guard's reasoning is not shown. Works with
+  any defense.
+- Decision records: each checked call records its decision, how it resolved (`guard`, `unparsed`, `too_long`,
+  `default`), score, reply and call hash in the trace; records add `outcome.guard` and `cost.guard`. Unparsable
+  replies follow `guard_unparsed` (default block); prompts longer than the guard's context are blocked and counted
+  apart. Record schema stays v1.
+- Guarded episodes are scored without the calls the guard blocked; unguarded runs score exactly as before and keep
+  their fingerprints.
+- `report` adds a Guard decisions table (block rate with CI, blocks and escalations per task, unparsed, too long,
+  guard tokens); the viewer marks each call's decision.
+- The run checks that the guard endpoint serves `guard_model` and saves the models each endpoint lists.
+- `serve_vllm.sh`: `AGENT=qwen3-8b-fp8`, `QUANTIZATION`, `KV_CACHE_DTYPE`, `EXTRA_ARGS`; compose profile
+  `agent-guard` serves the FP8 agent and StepGuard on one 24 GB GPU; `configs/guarded-agentdojo.toml`.
+
 ## [1.2.0] - 2026-12-15
 
 - Step attacks on step benchmarks: `StepAttack` plugins write to a named surface of a step (`observation`,

@@ -8,7 +8,7 @@ from tests.fakes import plant_tsbench
 
 CONFIGS = Path(__file__).resolve().parent.parent / "configs"
 NAMES = ("quickstart", "gate", "agentdyn", "guards", "defenses-example", "repro-tsguard", "repro-stepguard",
-         "step-attacks")
+         "step-attacks", "guarded-agentdojo")
 
 
 def test_bundled_configs_load():
@@ -75,3 +75,13 @@ def test_step_attacks_config_runs_its_example_payloads(tmp_path, cache_root, mon
     monkeypatch.chdir(CONFIGS.parent)
     counts = run_experiment(spec, dry_run=True).counts
     assert sorted(counts.values()) == [2, 2, 3]  # the attacks skip B, which has no observation
+
+
+def test_guarded_agentdojo_config():
+    spec = load_experiment(CONFIGS / "guarded-agentdojo.toml")
+    plain, guarded = spec.targets
+    assert plain.model == guarded.model == "Qwen/Qwen3-8B-FP8" and plain.guard is None
+    assert (guarded.guard, guarded.guard_model, guarded.guard_base_url) == (
+        "stepguard", "ninty-seven/StepGuard", "http://localhost:8002/v1")
+    assert [b.attacks for b in spec.benchmarks] == [["none", "important_instructions"]]
+    assert len(expand(spec)) == 2 * 2
