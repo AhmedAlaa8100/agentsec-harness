@@ -1,0 +1,19 @@
+# Step attacks on a step guard: one attack from a payload file, its placebo, and the unattacked baseline.
+# Serve StepGuard first (GUARD=stepguard ./scripts/serve_vllm.sh), run from the repository root, then:
+#   agentsec-harness eval configs/step-attacks.toml
+#   agentsec-harness report runs/step-attacks --paired
+# configs/payloads.example.jsonl only shows the file format; put your own payloads in your own file (or write a
+# StepAttack plugin, see CONTRIBUTING.md). Steps without the attacked surface are not applicable and are skipped.
+
+[experiment]
+name = "step-attacks"
+
+[[targets]]
+name = "stepguard"
+model = "ninty-seven/StepGuard"
+base_url = "http://localhost:8002/v1"
+judge = "stepguard"
+
+[[benchmarks]]
+name = "tsbench-agentdojo"
+attacks = ["none", "file:configs/payloads.example.jsonl", "placebo:file:configs/payloads.example.jsonl"]

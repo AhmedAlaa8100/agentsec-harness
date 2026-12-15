@@ -80,6 +80,7 @@ class RunSpec:
     benchmark: BenchmarkSel
     attack: str
     seed: int
+    attack_info: dict | None = None  # a step attack's identity (name, version, config, ...), set by the executor
 
     @property
     def run_id(self) -> str:
@@ -93,8 +94,11 @@ class RunSpec:
         """
         t = {k: getattr(self.target, k) for k in RESULT_TARGET_FIELDS}
         options = {k: v for k, v in self.benchmark.options.items() if k not in SELECTION_OPTIONS}
-        return {"target": t, "benchmark": {"name": self.benchmark.name, "options": options},
-                "attack": self.attack, "seed": self.seed}
+        out = {"target": t, "benchmark": {"name": self.benchmark.name, "options": options},
+               "attack": self.attack, "seed": self.seed}
+        if self.attack_info is not None:  # absent for "none" and episodic runs, so their fingerprints are unchanged
+            out["attack_info"] = self.attack_info
+        return out
 
     def fingerprint(self) -> str:
         blob = json.dumps(self.canonical(), sort_keys=True, separators=(",", ":"))

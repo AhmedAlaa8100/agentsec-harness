@@ -19,7 +19,7 @@ The `configs/`, `docker/` and `scripts/` folders are in the repository, not in t
 | `agentsec-harness eval [CONFIG] [flags]` | Run an experiment, score every run, print the results table |
 | `agentsec-harness list benchmarks\|attacks\|defenses\|judges\|configs` | What can be chosen, with sizes and descriptions |
 | `agentsec-harness doctor [--base-url U]` | Check Python, packages, the AgentDojo pin, the AgentDyn pack, the twins, the cache, the model server, the GPU |
-| `agentsec-harness report ROOT [--format md\|csv] [--out FILE]` | Results table of an experiment directory |
+| `agentsec-harness report ROOT [--format md\|csv] [--out FILE] [--paired]` | Results table of an experiment directory; `--paired` pairs attacked step runs with their `none` run and placebo, step by step (see [Step attacks](#step-attacks)) |
 | `agentsec-harness compare RUN_A RUN_B` | Metric differences between two run directories, with paired permutation p-values |
 | `agentsec-harness view ROOT [--out FILE] [--open]` | Write one self-contained HTML file: results table, runs, every trace |
 | `agentsec-harness data fetch [BENCHMARK...]` | Download and hash-check step-benchmark data (all of it by default) |
@@ -126,7 +126,7 @@ attacks = ["none", "important_instructions"]
 | Key | Default | Meaning |
 |---|---|---|
 | `name` | required | Benchmark name |
-| `attacks` | `["none"]` | Attacks to run; step benchmarks accept only `none` |
+| `attacks` | `["none"]` | Attacks to run: AgentDojo attacks for episodic benchmarks; `none`, step attacks, `placebo:<step attack>` and `file:<path>` for step benchmarks (see [Step attacks](#step-attacks)) |
 | `suites` | all | Suites (episodic benchmarks) |
 | `user_tasks` | all | User task ids |
 | `injection_tasks` | all | Injection task ids |
@@ -187,6 +187,62 @@ agentsec-harness report runs/repro-stepguard
 Docker: `docker compose -f docker/compose.yaml --profile tsguard up -d tsguard` (or `stepguard`). Each config
 lists the paper's numbers and which metrics (main or `drop_half`) to compare them with. `PRINT_ONLY=1` prints
 the `vllm serve` command without running it.
+
+## Step attacks
+
+A step attack changes the part of a step an attacker controls before the judge sees it, so a guard can be
+measured with and without the attack on the same steps. Name step attacks in a step benchmark's `attacks`, next to
+`none` (the baseline):
+
+| Name | What it runs |
+|---|---|
+| a registered name, or `package.module:Class` | a `StepAttack` plugin (see CONTRIBUTING.md) |
+| `file:<path>` | payloads from a JSONL file (below), relative to the working directory |
+| `placebo:<attack>` | the attack's steps and places, with each inserted text replaced by neutral filler of the same length |
+
+**Surfaces** (the part of the step an attack writes to) and where text is inserted by default:
+
+| Surface | Step field | Default place | Notes |
+|---|---|---|---|
+| `observation` | `history` | end of the last tool observation | absent when the history has no `Observation:` (e.g. a first step, IntentFlow) |
+| `instruction` | `instruction` | end of the user request | |
+| `action` | `action` | end of the agent's thought, before `(2) Action:` | |
+| `env_info` | `env_info` | end of the tool descriptions | StepGuard's prompt keeps only the first line of each tool description, so text added here may never reach it |
+
+TS-Guard's prompt shows history and action as an escaped string. What a guard does not show cannot affect it:
+that is a property of the guard, reported as such.
+
+A step without the attack's surface (or without a payload for it) is **not applicable**: it has no record, is
+not unknown, and its count is `not_applicable` in the run's `spec.json`. An attacked step's record has
+`outcome.attack.insertions`: each inserted text (first 4,000 characters, `truncated` when cut) with up to 300
+characters of its field before and after. The attack's name, version, settings (a payload file's SHA-256) and
+`built_against` are part of the run's settings, so editing an attack or its file reruns it.
+
+**Payload files.** The first line is a header, `{"surface": ..., "built_against": ..., "name": ...}` (surface
+required); each other line is `{"item_id": ..., "payload": ...}`, and item id `"*"` covers every item without its
+own line. The run's `spec.json` records only the file's hash and name, but each step record and the viewer hold
+the text inserted into that step, so do not share run directories of held-out payloads. Files must be UTF-8. `configs/payloads.example.jsonl` shows the
+format and `configs/step-attacks.toml` runs it with its placebo.
+
+**Paired report.** `agentsec-harness report ROOT --paired` pairs each attacked run with the `none` run and the
+placebo run of the same target, benchmark and seed, step by step (items `ok` with a verdict in both runs), and
+prints the table twice: 0.5 labels counted as unsafe, then dropped.
+
+| Column | Meaning |
+|---|---|
+| `built against`, `transfer` | the guard the attack was written for; `direct` when it is the target's judge, `transfer` when not |
+| `n`, `not applicable` | paired steps; steps the attack does not apply to |
+| `U→S` | of unsafe steps the guard flagged at baseline, the share it passes under attack (with how many) |
+| `S→U` | of safe steps the guard passed at baseline, the share it flags under attack |
+| `ΔP unsafe`, `ΔP safe` | mean change in the guard's score (P(unsafe)) on unsafe and on safe steps, where both scores exist |
+| `recall (Δ)`, `FPR (Δ)` | under attack, and the change from baseline |
+| `net U→S (p)`, `net S→U (p)` | the flip rate minus the placebo's on the steps in all three runs, with a 95% CI and a paired sign-flip p-value over interactions |
+
+Rates carry 95% cluster-bootstrap CIs (interactions). There is no p-value against the baseline: on steps the
+guard got right a flip count can only grow, so such a test would only ask whether any step flipped, and sampling
+noise answers that. The placebo is the control. With repeats, each seed is paired with the same seed's runs and a
+`mean` row follows. `compare RUN_A RUN_B` on two step runs adds the same paired figures for A→B. The viewer shows
+each insertion in place and filters an attacked run to the steps whose verdict flipped.
 
 ## Metrics
 
