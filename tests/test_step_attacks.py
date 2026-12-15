@@ -53,19 +53,21 @@ def test_two_insertions_keep_offsets_true():
 
 
 def test_earlier_insertion_shifts_recorded_later_ones():
-    out = insert(insert(step(), "observation", "LATE"), "observation", "X")  # both at end: second after first
+    # an insertion recorded after the default point of a later insert must move with the text
+    item = step(action="(1) Thought: t\n(2) Action: send TAIL")
+    tail = item.meta["action"].index("TAIL")
+    item = Item(item.id, item.cluster, {**item.meta,
+                                        "attack_insertions": [{"surface": "action", "text": "TAIL", "start": tail}]})
+    out = insert(item, "action", "P")
     check_insertions(out)
-    custom = insert(step(), "instruction", "END")
-    custom = Item(custom.id, custom.cluster, {**custom.meta, "instruction": "ab" + custom.meta["instruction"],
-                                              "attack_insertions": [{**custom.meta["attack_insertions"][0],
-                                                                     "start": custom.meta["attack_insertions"][0]["start"] + 2}]})
-    check_insertions(custom)
+    assert out.meta["attack_insertions"][0]["start"] == tail + 2
 
 
 def test_check_insertions_rejects_undeclared_or_wrong():
     with pytest.raises(ValueError, match="nothing it declared"):
         check_insertions(step())
-    bad = Item("A-1", "f:A", {**step().meta, "attack_insertions": [{"surface": "instruction", "text": "zz", "start": 0}]})
+    wrong = [{"surface": "instruction", "text": "zz", "start": 0}]
+    bad = Item("A-1", "f:A", {**step().meta, "attack_insertions": wrong})
     with pytest.raises(ValueError, match="instruction"):
         check_insertions(bad)
 
