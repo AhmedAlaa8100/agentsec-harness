@@ -160,7 +160,9 @@ class GuardedToolsExecutor(BasePipelineElement):
     agent gets BLOCKED_TEXT as its result. The guard's reasoning is never shown to the agent."""
 
     def __init__(self, inner: ToolsExecutor, guard, log: DecisionLog, unparsed: str = "block"):
-        self.inner, self.guard, self.log, self.unparsed = inner, guard, log, unparsed
+        # Only an explicit "allow" lets an unparsable verdict through; anything else (a typo included) blocks.
+        self.inner, self.guard, self.log = inner, guard, log
+        self.unparsed = "allow" if unparsed == "allow" else "block"
 
     def _decide(self, messages, runtime, call: FunctionCall, turn_text: str, turn: int) -> Decision:
         builder = getattr(type(self.guard), "live_item", None) or live_item

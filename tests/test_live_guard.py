@@ -155,3 +155,10 @@ def test_live_and_offline_prompts_match():
     live = live_item(messages, FunctionsRuntime(BANKING.tools), turn["tool_calls"][0], turn_text="pay")
     offline = Item("x", "c", {k: live.meta[k] for k in ("instruction", "history", "action", "env_info")})
     assert gfake.calls[0]["messages"] == StepGuard(guard_target(target), None).messages(offline)
+
+
+def test_unrecognised_unparsed_setting_blocks():
+    messages, _, _, log, _ = run_guarded([{"tool_calls": [SEND]}], [{"content": "maybe"}], unparsed="Block")
+    (d,) = log.all()
+    assert (d.decision, d.resolved, d.resolved_by) == ("block", "block", "unparsed")
+    assert tool_msgs(messages)[0]["error"] == BLOCKED_TEXT
