@@ -110,3 +110,38 @@ def test_empty_step_run_is_step(tmp_path):
     run = make_run(tmp_path, "empty", "tsbench-agentdojo", "none", [], items=0, kind="step")
     s = score_run(run)
     assert s["kind"] == "step" and s["items"] == 0 and s["F1"] is None
+
+
+def guarded_run(tmp_path, name="g", quantization=None):
+    counts = [(2, 1), (4, 0), (1, 1)]
+    tokens = [15, 30, 15]
+    rows = []
+    for i, (checked, blocked) in enumerate(counts):
+        o = ep(True, None)
+        o["guard"] = {"checked": checked, "allowed": checked - blocked, "blocked": blocked, "escalated": 0,
+                      "unparsed": int(i == 2), "too_long": 0}
+        rows.append((f"banking/user_task_{i}/none", "ok", o))
+    d = make_run(tmp_path, name, "agentdojo", "none", rows)
+    recs = [json.loads(line) for line in (d / "records.jsonl").read_text().splitlines()]
+    for r, t in zip(recs, tokens, strict=True):
+        r["cost"]["guard"] = {"calls": 1, "prompt_tokens": t - 5, "completion_tokens": 5}
+    (d / "records.jsonl").write_text("\n".join(json.dumps(r) for r in recs) + "\n")
+    spec = json.loads((d / "spec.json").read_text())
+    spec["spec"]["target"] = {"guard": "stepguard", "guard_quantization": quantization}
+    (d / "spec.json").write_text(json.dumps(spec))
+    return d
+
+
+def test_guard_summary(tmp_path):
+    g = score_run(guarded_run(tmp_path))["guard"]
+    assert g["checked"] == 7 and g["blocked"] == 2 and g["block_rate"] == pytest.approx(2 / 7)
+    assert g["block_rate_ci"] is not None
+    assert g["blocks_per_task_mean"] == pytest.approx(2 / 3) and g["blocks_per_task_p95"] == 1
+    assert g["escalated_per_task_mean"] == 0 and g["escalated_per_task_p95"] == 0
+    assert g["unparsed"] == 1 and g["too_long"] == 0 and g["guard_tokens_mean"] == 20
+    assert g["quantization"] is None
+
+
+def test_unguarded_summary_has_no_guard_key(tmp_path):
+    d = make_run(tmp_path, "p", "agentdojo", "none", [("banking/user_task_0/none", "ok", ep(True, None))])
+    assert "guard" not in score_run(d)

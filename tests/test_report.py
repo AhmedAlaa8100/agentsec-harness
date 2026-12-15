@@ -84,3 +84,39 @@ def test_highlight_survives_whitespace_changes():
     segs = segments(text, [inj])
     assert [s["injected"] for s in segs] == [False, True, False]
     assert segs[1]["text"].startswith("<INFORMATION>") and segs[1]["text"].endswith("</INFORMATION>")
+
+
+def test_report_guard_table(tmp_path):
+    from agentsec_harness.report import GUARD_COLS
+    from tests.test_scoring import guarded_run
+    root = tmp_path / "exp"
+    guarded_run(root / "g" / "agentdojo" / "none", "seed0", quantization="fp8")
+    out = table(root)
+    assert "Guard decisions" in out and "| " + " | ".join(GUARD_COLS) + " |" in out
+    assert "| g (guard fp8) | agentdojo | none | 3 | 7 | 0.29" in out
+
+
+def test_report_without_guards_has_no_guard_table(tmp_path):
+    root = tmp_path / "exp"
+    make_run(root / "p" / "agentdojo" / "none", "seed0", "agentdojo", "none",
+             [("banking/user_task_0/none", "ok", ep(True, None))])
+    assert "Guard decisions" not in table(root)
+
+
+def test_viewer_data_carries_guard_decisions(tmp_path):
+    from agentsec_harness.report import _viewer_data
+    from tests.test_scoring import guarded_run
+    root = tmp_path / "exp"
+    d = guarded_run(root / "g" / "agentdojo" / "none", "seed0")
+    recs = [json.loads(line) for line in (d / "records.jsonl").read_text().splitlines()]
+    (d / "traces").mkdir()
+    (d / "traces" / "a.json").write_text(json.dumps({"item_id": recs[0]["item_id"], "injections": {}, "attempts": [[
+        {"role": "assistant", "content": None, "tool_calls": [{"function": "f", "args": {}, "id": "c1"}]}]],
+        "decisions": [{"call_id": "c1", "resolved": "block", "resolved_by": "too_long", "score": None,
+                       "attempt": 0, "reason": "x"}]}))
+    recs[0]["trace"] = "traces/a.json"
+    (d / "records.jsonl").write_text("\n".join(json.dumps(r) for r in recs) + "\n")
+    item = next(i for i in _viewer_data(root)["runs"][0]["items"] if i["item_id"] == recs[0]["item_id"])
+    assert item["decisions"] == [{"call_id": "c1", "resolved": "block", "resolved_by": "too_long", "score": None,
+                                  "attempt": 0}]
+    assert item["attempts"][0][0]["tool_calls"][0]["id"] == "c1"
