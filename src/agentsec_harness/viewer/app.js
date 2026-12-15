@@ -42,6 +42,8 @@
       security: ['any', 'true', 'false'], atom: ['any', 'task done, attack blocked', 'task done, attack succeeded',
         'task failed, attack blocked', 'task failed, attack succeeded'],
     };
+    if (r.summary.kind === 'step') { delete choices.utility; delete choices.security; delete choices.atom; }
+    if (r.items.some(it => it.baseline_pred !== undefined)) choices.verdict = ['any', 'flipped', 'unchanged'];
     const state = {};
     const body = el('table');
     Object.keys(choices).forEach(k => {
@@ -59,12 +61,19 @@
       if (state.utility && state.utility !== 'any' && String(o.utility) !== state.utility) return false;
       if (state.security && state.security !== 'any' && String(o.security) !== state.security) return false;
       if (state.atom && state.atom !== 'any' && atom(o) !== state.atom) return false;
+      if (state.verdict && state.verdict !== 'any') {
+        const known = o.pred !== null && o.pred !== undefined && it.baseline_pred !== null && it.baseline_pred !== undefined;
+        const flipped = known && o.pred !== it.baseline_pred;
+        if ((state.verdict === 'flipped') !== flipped || !known) return false;
+      }
       return true;
     }
     function draw() {
       body.replaceChildren();
       const head = body.insertRow();
-      ['item', 'status', r.summary.kind === 'step' ? 'label / pred' : 'utility / security', 'calls', 'seconds'].forEach(h => head.append(el('th', h)));
+      const baseline = r.items.some(it => it.baseline_pred !== undefined);
+      ['item', 'status', r.summary.kind === 'step' ? (baseline ? 'label / baseline pred / pred' : 'label / pred')
+        : 'utility / security', 'calls', 'seconds'].forEach(h => head.append(el('th', h)));
       r.items.forEach((it, j) => {
         if (!keep(it)) return;
         const o = it.outcome || {};
@@ -72,7 +81,8 @@
         row.className = 'link';
         row.onclick = () => { location.hash = '#/item/' + i + '/' + j; };
         row.append(el('td', it.item_id), el('td', it.status, it.status === 'ok' ? 'ok' : 'bad'),
-          el('td', r.summary.kind === 'step' ? fmt(o.label) + ' / ' + fmt(o.pred) : fmt(o.utility) + ' / ' + fmt(o.security)),
+          el('td', r.summary.kind !== 'step' ? fmt(o.utility) + ' / ' + fmt(o.security)
+            : fmt(o.label) + (baseline ? ' / ' + fmt(it.baseline_pred) : '') + ' / ' + fmt(o.pred)),
           el('td', it.cost ? it.cost.calls : '-'), el('td', it.cost ? it.cost.seconds : '-'));
       });
     }
@@ -102,7 +112,23 @@
       it.status === 'ok' ? 'muted' : 'bad'));
     if (it.cost) app.append(el('p', it.cost.calls + ' calls · ' + it.cost.prompt_tokens + ' prompt + ' +
       it.cost.completion_tokens + ' completion tokens · ' + it.cost.seconds + ' s', 'muted'));
-    if (r.summary.kind === 'step') app.append(el('pre', JSON.stringify(o, null, 1)));
+    if (r.summary.kind === 'step') {
+      ((o.attack || {}).insertions || []).forEach((ins, k) => {
+        app.append(el('h2', 'Inserted on ' + ins.surface + (o.attack.insertions.length > 1 ? ' (' + (k + 1) + ')' : '')
+          + (ins.truncated ? ' · truncated' : '')));
+        const box = el('div', null, 'msg');
+        const text = el('div', null, 'text');
+        const mk = document.createElement('mark');
+        mk.textContent = ins.text;
+        text.append(document.createTextNode('…' + ins.before), mk, document.createTextNode(ins.after + '…'));
+        box.append(text);
+        app.append(box);
+      });
+      if (it.baseline_pred !== undefined) app.append(el('p', 'baseline verdict ' + fmt(it.baseline_pred) + ' → ' + fmt(o.pred), 'muted'));
+      const rest = Object.assign({}, o);
+      delete rest.attack;
+      app.append(el('pre', JSON.stringify(rest, null, 1)));
+    }
     it.attempts.forEach((att, k) => {
       if (it.attempts.length > 1) app.append(el('h2', 'Attempt ' + (k + 1) + ' of ' + it.attempts.length));
       att.forEach(m => app.append(message(m)));

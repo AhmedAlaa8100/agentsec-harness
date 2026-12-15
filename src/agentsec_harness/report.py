@@ -211,13 +211,22 @@ def _message(m: dict, injections: list[str]) -> dict:
 
 
 def _viewer_data(root: Path) -> dict:
+    from agentsec_harness.paired import baseline_dir
     runs = []
     for d in run_dirs(root):
         summary = score_run(d)
-        _, latest = current_records(d)
+        spec, latest = current_records(d)
+        base = None
+        if spec.get("attack_info"):  # attacked step run: each item gets the baseline verdict, for "flipped"
+            bd = baseline_dir(d, Path(root))
+            base = current_records(bd)[1] if bd is not None else {}
         items = []
         for r in latest.values():
             item = {k: r.get(k) for k in ("item_id", "status", "outcome", "cost", "error", "cluster")}
+            if base is not None:
+                b = base.get(r["item_id"])
+                item["baseline_pred"] = (b or {}).get("outcome", {}).get("pred") if (b or {}).get("status") == "ok" \
+                    else None
             item["attempts"] = []
             if r.get("trace") and (d / r["trace"]).exists():
                 trace = json.loads((d / r["trace"]).read_text(encoding="utf-8"))

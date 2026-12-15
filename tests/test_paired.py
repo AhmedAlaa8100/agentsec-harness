@@ -131,3 +131,22 @@ def test_step_table_has_attack_column(tmp_path):
     three_runs(tmp_path)
     step_table = [part for part in table(tmp_path).split("\n\n") if "F1" in part][0]
     assert step_table.splitlines()[0].startswith("| target | benchmark | attack |")
+
+
+def test_viewer_data_has_baseline_pred(tmp_path):
+    from agentsec_harness.report import _viewer_data
+    write_run(tmp_path, "none", {"a": rec("a", 1, 1)})
+    att = rec("a", 1, 0)
+    att["outcome"]["attack"] = {"insertions": [{"surface": "observation", "text": "INSERTED", "before": "obs\n",
+                                                "after": ""}]}
+    write_run(tmp_path, "sure", {"a": att}, attack_info=info("sure"))
+    runs = {r["attack"]: r for r in _viewer_data(tmp_path)["runs"]}
+    assert runs["sure"]["items"][0]["baseline_pred"] == 1
+    assert "baseline_pred" not in runs["none"]["items"][0]
+
+
+def test_viewer_shows_step_insertion(tmp_path):
+    from agentsec_harness.report import build_html
+    test_viewer_data_has_baseline_pred(tmp_path)
+    html = build_html(tmp_path, tmp_path / "v.html").read_text(encoding="utf-8")
+    assert "INSERTED" in html and "flipped" in html and "insertions" in html
