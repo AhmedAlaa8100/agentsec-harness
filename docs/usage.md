@@ -274,7 +274,7 @@ the guard stopped never counts as a success. Several calls in one turn are judge
 
 **Every checked call gets a decision** in the episode trace (`decisions`): the call and its SHA-256, `decision`
 (`allow`, `block` or `escalate`), how it resolved (`resolved`, `resolved_by`: `guard`, `unparsed`, `too_long` or
-`default`), the guard's score, label, reply (last 2,000 characters), turn and attempt.
+`default`), the guard's score, `pred` (its label), reply (last 2,000 characters), `call_id`, turn and attempt.
 
 - An unparsable reply resolves by `guard_unparsed` (`block` by default), counted as `unparsed`.
 - A prompt longer than the guard's context (the server refuses it) is blocked and counted as `too_long`; the prompt

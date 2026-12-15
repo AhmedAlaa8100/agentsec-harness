@@ -141,7 +141,10 @@ harness builds its step with `agentsec_harness.live.live_item(messages, runtime,
 needs other texts defines a `live_item` classmethod with the same signature. A guard that can escalate defines
 `live_decide(item)` returning `{"decision": "allow" | "block" | "escalate", "score": ..., "pred": ..., "reason":
 ...}`. A custom defense can record its own decisions in the same episode log, which pipeline elements receive as
-`extra_args["agentsec_decisions"]` (a `DecisionLog`; add `agentsec_harness.live.Decision` objects to it).
+`extra_args["agentsec_decisions"]` (a `DecisionLog`; add `agentsec_harness.live.Decision` objects to it, passing
+the `FunctionCall` as `obj=` so scoring can drop blocked calls). The log exists only on guarded targets. An episodic
+benchmark plug-in that should run live guards takes `run_item(..., decisions=None)` and passes it to
+`agentsec_harness.engine.run_episode`; a guarded target on a benchmark without it is a config error.
 
 ## Record schema v1
 

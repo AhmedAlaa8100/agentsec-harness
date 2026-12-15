@@ -96,7 +96,7 @@
 
   function decisionText(d) {
     const why = { unparsed: ' (unparsed)', too_long: ' (too long)', default: ' (escalated)' }[d.resolved_by] || '';
-    return 'guard: ' + d.resolved + why + (d.score === null || d.score === undefined ? '' : ' · score ' + d.score.toFixed(2));
+    return 'guard: ' + d.resolved + why + (typeof d.score === 'number' ? ' · score ' + d.score.toFixed(2) : '');
   }
 
   function message(m, decisions, attempt) {

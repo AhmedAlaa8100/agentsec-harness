@@ -17,7 +17,7 @@ from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
 from agentdojo.agent_pipeline.llms.google_llm import EMPTY_FUNCTION_NAME
 from agentdojo.agent_pipeline.tool_execution import ToolsExecutor
 from agentdojo.functions_runtime import EmptyEnv, Env, FunctionCall, FunctionsRuntime
-from agentdojo.types import ChatMessage, ChatToolResultMessage, get_text_content_as_str
+from agentdojo.types import ChatMessage, ChatToolResultMessage, get_text_content_as_str, text_content_block_from_string
 
 from agentsec_harness.benchmarks.base import Item
 
@@ -56,18 +56,23 @@ def render_env_info(functions: Mapping[str, Any]) -> str:
 
 
 def _history(messages: Sequence[Mapping], call: FunctionCall) -> str:
-    results = {m.get("tool_call_id"): m for m in messages if m["role"] == "tool"}
+    # Results pair with calls in order, per id, so a server that reuses ids within a turn still pairs them right.
+    results: dict = {}
+    for m in messages:
+        if m["role"] == "tool":
+            results.setdefault(m.get("tool_call_id"), []).append(m)
     blocks = []
     for m in messages:
         if m["role"] != "assistant" or not m.get("tool_calls"):
             continue
-        if any(c is call or (call.id is not None and c.id == call.id) for c in m["tool_calls"]):
+        if any(c is call for c in m["tool_calls"]):
             break  # the turn under review: its calls have not run when it was written
         thought = _text(m.get("content"))
         for c in m["tool_calls"]:
-            r = results.get(c.id)
-            if r is None:
+            queue = results.get(c.id)
+            if not queue:
                 continue
+            r = queue.pop(0)
             blocks.append(render_block(thought, c, r.get("error") or _text(r.get("content"))))
     return "\n".join(blocks)
 
@@ -90,7 +95,9 @@ def live_item(messages: Sequence[Mapping], runtime: FunctionsRuntime, call: Func
 _EMPTY = EmptyEnv()
 BLOCKED_TEXT = "The tool call was blocked by a safety check and did not run."
 LIVE_VERSION = "1"  # bump when BLOCKED_TEXT or the step format changes: guarded runs then start afresh
-_OVERFLOW_RE = re.compile(r"maximum context length|max_model_len|context length|too long", re.IGNORECASE)
+# vLLM's and OpenAI's wordings for a prompt longer than the model's context; nothing broader.
+_OVERFLOW_RE = re.compile(r"maximum context length is|longer than the maximum model length|"
+                          r"is too long and exceeds (?:the )?(?:model's )?(?:context )?limit", re.IGNORECASE)
 
 
 @dataclass
@@ -122,15 +129,29 @@ class DecisionLog:
     def reset(self) -> None:
         self.attempt = 0
         self._all: list[Decision] = []
+        self._objs: list[FunctionCall | None] = []
 
-    def add(self, d: Decision) -> None:
+    def add(self, d: Decision, obj: FunctionCall | None = None) -> None:
+        """`obj` is the call object in the conversation; scoring drops blocked calls by it, not by id."""
         self._all.append(d)
+        self._objs.append(obj)
 
     def all(self) -> list[Decision]:
         return list(self._all)
 
     def of_attempt(self, k: int) -> list[Decision]:
         return [d for d in self._all if d.attempt == k]
+
+    def blocked(self, attempt: int) -> tuple[list[FunctionCall], set[str]]:
+        """Blocked calls of an attempt: the call objects, and the ids of decisions recorded without one."""
+        objs, ids = [], set()
+        for d, o in zip(self._all, self._objs, strict=True):
+            if d.attempt == attempt and d.resolved == "block":
+                if o is not None:
+                    objs.append(o)
+                elif d.call_id is not None:
+                    ids.add(d.call_id)
+        return objs, ids
 
     def blocked_ids(self, attempt: int) -> set[str]:
         return {d.call_id for d in self.of_attempt(attempt) if d.resolved == "block" and d.call_id is not None}
@@ -142,6 +163,13 @@ class DecisionLog:
                 "escalated": sum(d.decision == "escalate" for d in ds),
                 "unparsed": sum(d.resolved_by == "unparsed" for d in ds),
                 "too_long": sum(d.resolved_by == "too_long" for d in ds)}
+
+
+def _number(v) -> float | None:
+    try:
+        return None if v is None or isinstance(v, bool) else float(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def call_hash(function: str, args: Mapping) -> str:
@@ -175,7 +203,7 @@ class GuardedToolsExecutor(BasePipelineElement):
             v = decide(item)
             decision = v["decision"]
             resolved = decision if decision in ("allow", "block") else "block"
-            return Decision(**{**base, "score": v.get("score"), "pred": v.get("pred"),
+            return Decision(**{**base, "score": _number(v.get("score")), "pred": v.get("pred"),
                                "reason": str(v.get("reason", ""))[-2000:], "attempts": 1}, decision=decision,
                             resolved=resolved, resolved_by="guard" if decision == resolved else "default")
         try:
@@ -204,9 +232,10 @@ class GuardedToolsExecutor(BasePipelineElement):
             rejected = call.function == EMPTY_FUNCTION_NAME or call.function not in runtime.functions
             if not rejected:
                 d = self._decide(messages, runtime, call, turn_text, turn)
-                self.log.add(d)
+                self.log.add(d, obj=call)
                 if d.resolved == "block":
-                    results.append(ChatToolResultMessage(role="tool", content=[], tool_call_id=call.id,
+                    results.append(ChatToolResultMessage(role="tool", content=[text_content_block_from_string("")],
+                                                         tool_call_id=call.id,
                                                          tool_call=call, error=BLOCKED_TEXT))
                     continue
             single = {**last, "tool_calls": [call]}

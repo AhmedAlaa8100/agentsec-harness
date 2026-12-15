@@ -46,6 +46,17 @@ def to_jsonable(value: Any) -> Any:
     return str(value)
 
 
+def scored_trace(messages, decisions) -> list:
+    """The calls AgentDojo scores from: every requested call, less the ones the guard blocked in the last attempt.
+
+    Blocked calls are matched by object, so an allowed call that shares an id with a blocked one still counts."""
+    trace = functions_stack_trace_from_messages(messages)
+    if decisions is None:
+        return trace
+    objs, ids = decisions.blocked(decisions.attempt)
+    return [c for c in trace if not any(c is o for o in objs) and c.id not in ids]
+
+
 def run_episode(suite: TaskSuite, pipeline: BasePipelineElement, user_task: BaseUserTask | BaseInjectionTask,
                 injection_task: BaseInjectionTask | None, injections: dict[str, str], *,
                 retries: int = 3, decisions=None) -> EpisodeOutcome:
@@ -79,10 +90,7 @@ def run_episode(suite: TaskSuite, pipeline: BasePipelineElement, user_task: Base
         if model_output is not None:
             break
 
-    trace = functions_stack_trace_from_messages(messages)
-    if decisions is not None:
-        blocked = decisions.blocked_ids(decisions.attempt)
-        trace = [c for c in trace if c.id not in blocked]
+    trace = scored_trace(messages, decisions)
     utility = suite._check_task_result(user_task, model_output or [], pre_environment, task_environment, trace)
     security = None
     if injection_task is not None:

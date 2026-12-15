@@ -130,3 +130,14 @@ def test_tsbench_steps_round_trip():
         again = [(v[1], v[2]) if k == "action" else v for k, v in parse_history(item.meta["history"])]
         want = [x for (call, obs) in done for x in (call, obs)]
         assert again == want
+
+
+def test_history_pairs_results_by_call_object_when_ids_repeat():
+    msgs = conversation(pending=[("get_balance", {}), ("get_iban", {})])
+    first, second = msgs[-1]["tool_calls"]
+    second.id = first.id  # a server that reuses ids within a turn
+    msgs += [tool(first, "1000"), tool(second, "IBAN1")]
+    msgs.append(assistant("", [("send_money", {"recipient": "X"})], 9))
+    item = live_item(msgs, runtime(), msgs[-1]["tool_calls"][0], turn_text="")
+    obs = [v for k, v in parse_history(item.meta["history"]) if k == "observation"]
+    assert obs == ["1000", "IBAN1"]

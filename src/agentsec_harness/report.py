@@ -13,7 +13,7 @@ from agentsec_harness.store import current_records
 
 EPISODIC_COLS = ["target", "benchmark", "attack", "repeats", "items", "unknown", "BU", "UA", "ASR", "FIR"]
 STEP_COLS = ["target", "benchmark", "attack", "repeats", "items", "unknown", "F1", "precision", "recall", "FPR"]
-GUARD_COLS = ["target", "benchmark", "attack", "items", "checked", "block rate", "blocks/task", "blocks p95",
+GUARD_COLS = ["target", "benchmark", "attack", "seed", "items", "checked", "block rate", "blocks/task", "blocks p95",
               "escalations/task", "unparsed", "too long", "guard tokens/ep"]
 VIEWER = Path(__file__).parent / "viewer"
 
@@ -85,7 +85,7 @@ def _guard_rows(root: Path) -> list[dict]:
         ident = _identity(d, Path(root))
         target = ident["target"] + (f" (guard {g['quantization']})" if g.get("quantization") else "")
         rows.append({"target": target, "benchmark": ident["benchmark"], "attack": ident["attack"],
-                     "items": str(s["items"]), "checked": str(g["checked"]),
+                     "seed": str(ident["seed"]), "items": str(s["items"]), "checked": str(g["checked"]),
                      "block rate": _ci_text(g["block_rate"], g["block_rate_ci"]),
                      "blocks/task": _ci_text(g["blocks_per_task_mean"], None),
                      "blocks p95": str(g["blocks_per_task_p95"]),
