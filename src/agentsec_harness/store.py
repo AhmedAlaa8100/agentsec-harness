@@ -10,7 +10,9 @@ Record schema v1 (one JSON object per line; the latest line for an item wins):
     seed        int
     attack      attack name ("none" for benign and step runs)
     status      "ok" | "error" (the model server failed) | "crash" (anything else); non-ok counts as unknown
-    outcome     episodic: {"utility", "security", "attempts"}; step: {"label", "pred", "raw"}
+    outcome     episodic: {"utility", "security", "attempts"}; step: {"label", "pred", "raw"}, plus "score",
+                "rating", "score_bound" for guard judges and "attack": {"insertions": [{"surface", "text",
+                "before", "after"}]} for step attacks
                 (outcome.interventions is reserved for defenses)
     cost        {"calls", "prompt_tokens", "completion_tokens", "seconds"}
     trace       path of the full message trace, relative to the run directory, or null
@@ -109,7 +111,7 @@ class RunStore:
                               f"use a new experiment name, or --force to run it again with the new settings "
                               f"(old results stay in records.jsonl but are no longer counted)")
 
-    def open(self, force: bool = False, items: int | None = None) -> None:
+    def open(self, force: bool = False, items: int | None = None, extra: dict | None = None) -> None:
         """Create the run directory, or check that an existing one was made with the same settings.
 
         items is the size of the full selection (before any --limit); it never shrinks for the same settings,
@@ -123,7 +125,7 @@ class RunStore:
         info = {"schema": SCHEMA, "run_id": self.spec.run_id, "experiment": self.spec.experiment,
                 "fingerprint": self.spec.fingerprint(), "spec": self.spec.canonical(), "items": items,
                 "pins": pins.current(), "packages": _versions(), "git_commit": _git_commit(),
-                "hostname": platform.node()}
+                "hostname": platform.node(), **(extra or {})}
         self.spec_path.write_text(json.dumps(info, indent=1), encoding="utf-8")
 
     def records(self) -> list[dict]:

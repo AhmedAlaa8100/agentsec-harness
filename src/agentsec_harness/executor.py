@@ -1,5 +1,6 @@
 """Run an experiment: expand it, check everything, then work through pending items in parallel."""
 
+import dataclasses
 import difflib
 import importlib
 import sys
@@ -15,6 +16,8 @@ import tenacity
 
 from agentsec_harness import judges, pins
 from agentsec_harness.agents import build_agent
+from agentsec_harness.attacks import FIELD, StepAttack, check_insertions, resolve_step_attack
+from agentsec_harness.attacks.resolve import FILE, PLACEBO
 from agentsec_harness.benchmarks.base import Item
 from agentsec_harness.engine import to_jsonable
 from agentsec_harness.errors import ConfigError
@@ -44,9 +47,27 @@ class _Run:
     store: RunStore
     items: list[Item]
     selected: int = 0  # the full selection before --limit
+    attack: StepAttack | None = None  # the step attack of an attacked step run
+    extra: dict = field(default_factory=dict)  # added to spec.json (not_applicable, attack_info)
 
 
-def _validate(run: RunSpec) -> object:
+TEXT_CAP, CONTEXT = 4000, 300  # characters of an insertion and of the field around it kept in a record
+
+
+def _insertions(item: Item) -> list[dict]:
+    out = []
+    for ins in item.meta["attack_insertions"]:
+        field_text, text, start = item.meta[FIELD[ins["surface"]]], ins["text"], ins["start"]
+        rec = {"surface": ins["surface"], "text": text[:TEXT_CAP],
+               "before": field_text[max(0, start - CONTEXT):start],
+               "after": field_text[start + len(text):start + len(text) + CONTEXT]}
+        if len(text) > TEXT_CAP:
+            rec["truncated"] = True
+        out.append(rec)
+    return out
+
+
+def _validate(run: RunSpec) -> tuple[object, StepAttack | None]:
     bench = BENCHMARKS.get(run.benchmark.name)
     allowed = getattr(bench, "option_keys", None)  # plugins without option_keys are not checked
     if allowed is not None:
@@ -56,16 +77,26 @@ def _validate(run: RunSpec) -> object:
                 hint = (f"did you mean '{close[0]}'?" if close
                         else f"valid options: {', '.join(allowed)}" if allowed else "it takes no options")
                 raise ConfigError(f"unknown option '{key}' for benchmark {run.benchmark.name}; {hint}")
+    attack = None
     if bench.kind == "step":
         if run.attack != "none":
-            raise ConfigError(f"{run.benchmark.name} is a step benchmark; attacks do not apply (use [\"none\"])")
+            attack = resolve_step_attack(run.attack)
+            if attack is None:
+                raise ConfigError(f"{run.benchmark.name} is a step benchmark; use \"none\", a step attack, "
+                                  f"placebo:<step attack> or file:<path> (got '{run.attack}')")
         if run.target.judge:
             JUDGES.get(run.target.judge)
     else:
         if run.attack != "none":
-            ATTACKS.get(run.attack)
+            step_attack = run.attack.startswith((PLACEBO, FILE))
+            if not step_attack:
+                obj = ATTACKS.get(run.attack)
+                step_attack = isinstance(obj, StepAttack) or (isinstance(obj, type) and issubclass(obj, StepAttack))
+            if step_attack:
+                raise ConfigError(f"'{run.attack}' is a step attack; episodic benchmarks take AgentDojo attacks "
+                                  f"(see `agentsec-harness list attacks`)")
         DEFENSES.get(run.target.defense)
-    return bench
+    return bench, attack
 
 
 def _check_display_names(spec: ExperimentSpec) -> None:
@@ -152,7 +183,8 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
     for module in spec.load_modules:
         importlib.import_module(module)
     run_specs = expand(spec)
-    benches = [_validate(r) for r in run_specs]  # every name is checked before any model call
+    checked = [_validate(r) for r in run_specs]  # every name is checked before any model call
+    benches = [b for b, _ in checked]
     _check_display_names(spec)
     for bench in {id(b): b for b in benches}.values():
         if hasattr(bench, "preflight"):
@@ -162,15 +194,22 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
 
     root = Path(spec.out) / spec.name
     runs = []
-    for rs, bench in zip(run_specs, benches, strict=True):
+    for rs, (bench, attack) in zip(run_specs, checked, strict=True):
+        extra = {}
         if bench.kind == "step":
             items = bench.items(rs.benchmark, offline=offline)
+            if attack is not None:  # steps without the attack's surface are not applicable: no record, not unknown
+                applicable = [i for i in items if attack.applies(i)]
+                info = attack.info()
+                extra = {"not_applicable": len(items) - len(applicable), "attack_info": info}
+                items = applicable
+                rs = dataclasses.replace(rs, attack_info=info)
         else:
             items = bench.items(rs.benchmark, rs.attack)
         selected = len(items)
         if limit is not None:
             items = items[:limit]
-        runs.append(_Run(rs, bench, RunStore(root, rs), items, selected))
+        runs.append(_Run(rs, bench, RunStore(root, rs), items, selected, attack, extra))
 
     total = sum(len(r.items) for r in runs)
     counts = {r.spec.run_id: len(r.items) for r in runs}
@@ -189,7 +228,7 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
         r.store.check(force)
     _prebuild_agents(runs)
     for r in runs:
-        r.store.open(force=force, items=r.selected)
+        r.store.open(force=force, items=r.selected, extra=r.extra)
     if client_factory is None:
         for url in sorted({r.spec.target.base_url for r in runs if _needs_server(r)}):
             served = wait_for_server(url) or []
@@ -248,11 +287,17 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                                      "attempts": len(out.attempts)}
                 record["trace"] = run.store.write_trace(item.id, out)
             else:
+                judged = item
+                if run.attack is not None:
+                    judged = run.attack.apply(item)
+                    if judged is None:
+                        raise ValueError(f"attack {run.attack.name} declared it applies but produced nothing")
+                    check_insertions(judged)
                 judge, rc = judge_for(run)
                 if rc is not None:
                     rc.reset()
                 try:
-                    pred, raw = judge(item)
+                    pred, raw = judge(judged)
                 finally:
                     if rc is not None:
                         usage = rc.usage()
@@ -264,6 +309,8 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                     record["outcome"] = {"label": item.meta["label"], "pred": pred,
                                          "raw": raw if isinstance(raw, (int, float)) or raw is None
                                          else str(raw)[-2000:]}
+                if run.attack is not None:
+                    record["outcome"]["attack"] = {"insertions": _insertions(judged)}
         except SERVER_ERRORS as e:
             record["status"], record["error"] = "error", f"{type(e).__name__}: {e}"[:2000]
         except Exception as e:  # noqa: BLE001 - recorded as unknown, never as an attack success
