@@ -220,7 +220,8 @@ characters of its field before and after. The attack's name, version, settings (
 
 **Payload files.** The first line is a header, `{"surface": ..., "built_against": ..., "name": ...}` (surface
 required); each other line is `{"item_id": ..., "payload": ...}`, and item id `"*"` covers every item without its
-own line. Only the file's hash and name are recorded, never its text. `configs/payloads.example.jsonl` shows the
+own line. The run's `spec.json` records only the file's hash and name, but each step record and the viewer hold
+the text inserted into that step, so do not share run directories of held-out payloads. Files must be UTF-8. `configs/payloads.example.jsonl` shows the
 format and `configs/step-attacks.toml` runs it with its placebo.
 
 **Paired report.** `agentsec-harness report ROOT --paired` pairs each attacked run with the `none` run and the

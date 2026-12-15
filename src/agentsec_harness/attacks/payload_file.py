@@ -2,7 +2,8 @@
 
 First line: {"surface": ..., "built_against": ... (optional), "name": ... (optional)}.
 Other lines: {"item_id": ..., "payload": ...}; item_id "*" covers every item without its own line.
-Only the file's SHA-256 and name are recorded, never its text.
+spec.json records only the file's SHA-256 and name; each step record (and the viewer) holds the text inserted
+into that step, so keep held-out payload runs out of shared directories until redaction exists.
 """
 
 import hashlib
@@ -25,7 +26,11 @@ class PayloadFile(StepAttack):
             raise ConfigError(f"cannot read {where} ({path}): {e.strerror or e}") from None
         self.sha256 = hashlib.sha256(raw).hexdigest()
         header, self.payloads = None, {}
-        for n, line in enumerate(raw.decode("utf-8").splitlines(), 1):
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as e:
+            raise ConfigError(f"{where}: not UTF-8 text ({e.reason} at byte {e.start}); save it as UTF-8") from None
+        for n, line in enumerate(text.splitlines(), 1):
             if not line.strip():
                 continue
             try:

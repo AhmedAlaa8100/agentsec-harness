@@ -11,6 +11,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from agentsec_harness.scoring import _rate, cluster_ci, sign_flip_p
+from agentsec_harness.spec import safe_part
 from agentsec_harness.store import current_records
 
 
@@ -83,55 +84,63 @@ def paired_stats(base: dict[str, dict], att: dict[str, dict], plc: dict[str, dic
     return out
 
 
-def _runs(root: Path) -> dict[tuple, Path]:
+def _key(spec: dict) -> tuple:
+    """(target, benchmark, attack directory, seed directory) from the run id, which names the target; the
+    settings in spec["spec"] leave the target's name out on purpose."""
+    target, bench, attack, seed = spec["run_id"].split("/")
+    return target, bench, attack, seed
+
+
+def _runs(root: Path) -> dict[tuple, tuple[Path, dict]]:
     from agentsec_harness.report import run_dirs
     out = {}
     for d in run_dirs(root):
         spec = json.loads((d / "spec.json").read_text(encoding="utf-8"))
-        s = spec.get("spec", {})
-        out[(s.get("target", {}).get("name"), s.get("benchmark", {}).get("name"), s.get("seed", 0),
-             s.get("attack", "none"))] = d
+        if spec.get("run_id", "").count("/") == 3:
+            out[_key(spec)] = (d, spec)
     return out
 
 
-def baseline_dir(run_dir: Path, root: Path) -> Path | None:
-    """The "none" run with the same target, benchmark and seed as run_dir, in the experiment under root."""
-    spec = json.loads((Path(run_dir) / "spec.json").read_text(encoding="utf-8")).get("spec", {})
-    key = (spec.get("target", {}).get("name"), spec.get("benchmark", {}).get("name"), spec.get("seed", 0), "none")
-    return _runs(root).get(key)
+def baseline_dirs(root: Path) -> dict[Path, Path | None]:
+    """For every attacked step run under root, the "none" run of the same target, benchmark and seed."""
+    runs = _runs(root)
+    out = {}
+    for (t, b, _, seed), (d, spec) in runs.items():
+        if spec.get("attack_info"):
+            base = runs.get((t, b, "none", seed))
+            out[d] = base[0] if base else None
+    return out
 
 
 def paired_rows(root: Path, drop_half: bool = False) -> list[dict]:
     """One row per attacked step run, each real attack followed by its placebo; net columns on the real row."""
     runs = _runs(root)
     rows = []
-    attacked = []
-    for key, d in runs.items():
-        spec = json.loads((d / "spec.json").read_text(encoding="utf-8"))
-        if spec.get("attack_info"):
-            attacked.append((key, d, spec))
+    attacked = [(key, d, spec) for key, (d, spec) in runs.items() if spec.get("attack_info")]
 
     def sort_key(entry):
-        (t, b, seed, attack), _, spec = entry
+        (t, b, _, seed), _, spec = entry
+        attack = spec["spec"]["attack"]
         real = attack[len("placebo:"):] if spec["attack_info"].get("placebo") else attack
-        return (t, b, real, seed, bool(spec["attack_info"].get("placebo")))
+        return (t, b, real, int(seed[len("seed"):]), bool(spec["attack_info"].get("placebo")))
 
-    for (t, b, seed, attack), d, spec in sorted(attacked, key=sort_key):
-        ai = spec["attack_info"]
+    for (t, b, _, seed_dir), d, spec in sorted(attacked, key=sort_key):
+        ai, attack, seed = spec["attack_info"], spec["spec"]["attack"], int(seed_dir[len("seed"):])
         judge = spec.get("spec", {}).get("target", {}).get("judge")
         against = ai.get("built_against")
         row = {"target": t, "benchmark": b, "attack": attack, "seed": seed, "built_against": against or "",
                "transfer": "" if not against else ("direct" if against == judge else "transfer"),
                "not_applicable": spec.get("not_applicable", 0), "note": ""}
-        base_dir = runs.get((t, b, seed, "none"))
+        base = runs.get((t, b, "none", seed_dir))
+        base_dir = base[0] if base else None
         if base_dir is None:
             row["note"] = "no baseline"
             rows.append(row)
             continue
         plc = None
         if not ai.get("placebo"):
-            plc_dir = runs.get((t, b, seed, f"placebo:{attack}"))
-            plc = current_records(plc_dir)[1] if plc_dir is not None else None
+            plc_run = runs.get((t, b, safe_part(f"placebo:{attack}"), seed_dir))
+            plc = current_records(plc_run[0])[1] if plc_run else None
             if plc is None:
                 row["note"] = "no placebo"
         row.update(paired_stats(current_records(base_dir)[1], current_records(d)[1], plc, drop_half))

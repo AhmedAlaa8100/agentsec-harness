@@ -5,6 +5,7 @@ import pytest
 from agentsec_harness.paired import paired_rows, paired_stats
 from agentsec_harness.report import compare, table, table_paired
 from agentsec_harness.scoring import sign_flip_p
+from agentsec_harness.spec import safe_part
 
 
 def rec(cluster, label, pred, score=None, status="ok"):
@@ -56,8 +57,9 @@ def test_sign_flip_p_unchanged_by_refactor():
 def write_run(root, attack, recs, judge="stepguard", attack_info=None, not_applicable=None, seed=0, target="g"):
     d = root / target / "tsbench-agentdojo" / attack.replace(":", "_") / f"seed{seed}"
     d.mkdir(parents=True)
-    spec = {"schema": 1, "run_id": f"{target}/tsbench-agentdojo/{attack}/seed{seed}", "fingerprint": "fp",
-            "items": len(recs), "spec": {"target": {"name": target, "judge": judge},
+    # as real runs write it: the run id names the target, the settings leave its name out
+    spec = {"schema": 1, "run_id": f"{target}/tsbench-agentdojo/{safe_part(attack)}/seed{seed}", "fingerprint": "fp",
+            "items": len(recs), "spec": {"target": {"judge": judge},
                                           "benchmark": {"name": "tsbench-agentdojo", "options": {}},
                                           "attack": attack, "seed": seed}}
     if attack_info is not None:

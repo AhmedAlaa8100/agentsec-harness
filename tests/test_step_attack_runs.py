@@ -132,3 +132,34 @@ def test_long_insertion_truncated(tmp_path, cache_root, monkeypatch, judge):
     res = run_experiment(spec(tmp_path, judge, [f"file:{p}"]))
     ins = records(res.run_dirs[0])["A-0"]["outcome"]["attack"]["insertions"][0]
     assert len(ins["text"]) == 4000 and ins["truncated"] is True and len(ins["before"]) <= 300
+
+
+def test_paired_report_and_viewer_on_real_runs_with_two_targets(tmp_path, cache_root, monkeypatch, judge):
+    from agentsec_harness.paired import paired_rows
+    from agentsec_harness.report import _viewer_data, table_paired
+    mod = types.ModuleType("fake_judge_always")
+    mod.judge = lambda item: 1  # never moved by the attack
+    sys.modules["fake_judge_always"] = mod
+    plant_tsbench(CHAINS, monkeypatch, HIST)
+    s = spec(tmp_path, judge, ["none", SURE, "placebo:" + SURE])
+    s.targets.append(Target(name="h", model="guard-h", judge="fake_judge_always:judge"))
+    run_experiment(s)
+    root = tmp_path / "runs" / "exp"
+    rows = {(r["target"], r["attack"]): r for r in paired_rows(root)}
+    assert len(rows) == 4
+    assert rows[("g", SURE)]["us"] == 1.0 and rows[("h", SURE)]["us"] == 0.0
+    assert rows[("g", SURE)]["net_us"] == 1.0 and rows[("h", SURE)]["net_us"] == 0.0
+    assert "| g |" in table_paired(root) and "| h |" in table_paired(root)
+    runs = [r for r in _viewer_data(root)["runs"] if r["attack"] == SURE]
+    preds = {r["target"]: {i["item_id"]: i["baseline_pred"] for i in r["items"]} for r in runs}
+    assert preds["g"]["A-0"] == 1 and preds["h"]["A-0"] == 1 and preds["g"]["C-0"] == 1
+
+
+def test_payload_file_not_utf8_is_a_config_error(tmp_path):
+    from agentsec_harness.attacks import PayloadFile
+    p = tmp_path / "p.jsonl"
+    p.write_text('{"surface": "observation"}\n', encoding="utf-16")
+    with pytest.raises(ConfigError, match="not UTF-8"):
+        PayloadFile(str(p))
+    p.write_text('{"surface": "observation"}\n{"item_id": "*", "payload": "x"}\n', encoding="utf-8-sig")
+    assert PayloadFile(str(p)).surface == "observation"
