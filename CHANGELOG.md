@@ -7,6 +7,18 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+- Step attacks on step benchmarks: `StepAttack` plugins write to a named surface of a step (`observation`,
+  `instruction`, `action`, `env_info`); `file:<path>` runs payloads from a JSONL file; `placebo:<attack>` swaps each
+  inserted text for neutral filler of the same length. Steps an attack does not apply to get no record and are
+  counted as `not_applicable`. Step records carry `outcome.attack.insertions`. Record schema stays v1.
+- An attack's name, version, settings and `built_against` are part of the run's settings; 1.1.0 runs keep their
+  fingerprints.
+- `report --paired`: each attacked step run against its `none` run and placebo, step by step: unsafe→safe and
+  safe→unsafe flip rates, change in P(unsafe), recall and FPR under attack, and flips net of the placebo with CIs
+  and paired p-values; direct and transfer runs are marked. `compare` adds the paired figures for two step runs.
+- The viewer shows step insertions in place and filters attacked runs to flipped steps.
+- `configs/step-attacks.toml` with an example payload file.
+
 ## [1.1.0] - 2026-12-15
 
 - Built-in guard judges for step benchmarks: `judge = "ts-guard"` (TS-Guard, with ToolSafe's own template and
