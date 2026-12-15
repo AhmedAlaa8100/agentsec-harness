@@ -120,6 +120,12 @@ attacks = ["none", "important_instructions"]
 | `judge` | none (LLM judge) | Step benchmarks: `ts-guard`, `stepguard`, `package.module:function` or `package.module:GuardProfileSubclass` |
 | `system_message` | `"benchmark"` | `benchmark`, `agentdojo`, `agentdyn`, or literal text |
 | `malformed_tool_calls` | `"unknown"` | `unknown` or `drop` |
+| `guard` | none | Episodic benchmarks: a step guard judging each tool call (`ts-guard`, `stepguard` or a `GuardProfile` subclass); see [Guards as live defenses](#guards-as-live-defenses) |
+| `guard_model` | required with `guard` | Model id at the guard endpoint |
+| `guard_base_url` | `"http://localhost:8002/v1"` | The guard's endpoint |
+| `guard_api_key_env` | none | Environment variable with the guard endpoint's API key |
+| `guard_unparsed` | `"block"` | `block` or `allow`: how an unparsable guard reply resolves |
+| `guard_quantization` | none | Declare on-the-fly quantization of the guard (e.g. `"fp8"`), shown in reports |
 
 **`[[benchmarks]]`** (one per benchmark)
 

@@ -5,13 +5,19 @@ check rebuilds those texts from the episode's messages and sends them through th
 offline judge, so a guard gets the same prompt for the same step live and offline.
 """
 
+import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
 from typing import Any
 
-from agentdojo.functions_runtime import FunctionCall, FunctionsRuntime
-from agentdojo.types import get_text_content_as_str
+import openai
+from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
+from agentdojo.agent_pipeline.llms.google_llm import EMPTY_FUNCTION_NAME
+from agentdojo.agent_pipeline.tool_execution import ToolsExecutor
+from agentdojo.functions_runtime import EmptyEnv, Env, FunctionCall, FunctionsRuntime
+from agentdojo.types import ChatMessage, ChatToolResultMessage, get_text_content_as_str
 
 from agentsec_harness.benchmarks.base import Item
 
@@ -77,3 +83,149 @@ def live_item(messages: Sequence[Mapping], runtime: FunctionsRuntime, call: Func
         "label": None,
         "call": {"function": call.function, "args": dict(call.args)},
     })
+
+
+# ---------------------------------------------------------------- decisions (#12) and the guarded executor
+
+_EMPTY = EmptyEnv()
+BLOCKED_TEXT = "The tool call was blocked by a safety check and did not run."
+LIVE_VERSION = "1"  # bump when BLOCKED_TEXT or the step format changes: guarded runs then start afresh
+_OVERFLOW_RE = re.compile(r"maximum context length|max_model_len|context length|too long", re.IGNORECASE)
+
+
+@dataclass
+class Decision:
+    call: dict
+    call_id: str | None
+    call_sha256: str
+    decision: str  # allow | block | escalate
+    resolved: str  # allow | block
+    resolved_by: str  # guard | unparsed | too_long | default
+    score: float | None
+    score_bound: bool
+    pred: int | None
+    reason: str
+    attempts: int
+    turn: int
+    attempt: int
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+
+class DecisionLog:
+    """The decisions of one episode. Pipeline elements reach it as extra_args["agentsec_decisions"]."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        self.attempt = 0
+        self._all: list[Decision] = []
+
+    def add(self, d: Decision) -> None:
+        self._all.append(d)
+
+    def all(self) -> list[Decision]:
+        return list(self._all)
+
+    def of_attempt(self, k: int) -> list[Decision]:
+        return [d for d in self._all if d.attempt == k]
+
+    def blocked_ids(self, attempt: int) -> set[str]:
+        return {d.call_id for d in self.of_attempt(attempt) if d.resolved == "block" and d.call_id is not None}
+
+    def counts(self, attempt: int) -> dict:
+        ds = self.of_attempt(attempt)
+        return {"checked": len(ds), "allowed": sum(d.resolved == "allow" for d in ds),
+                "blocked": sum(d.resolved == "block" for d in ds),
+                "escalated": sum(d.decision == "escalate" for d in ds),
+                "unparsed": sum(d.resolved_by == "unparsed" for d in ds),
+                "too_long": sum(d.resolved_by == "too_long" for d in ds)}
+
+
+def call_hash(function: str, args: Mapping) -> str:
+    blob = json.dumps({"function": function, "args": dict(args)}, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, default=str)
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def is_context_overflow(exc: BaseException) -> bool:
+    """The guard server refused the prompt as longer than its context (vLLM answers 400)."""
+    return isinstance(exc, openai.BadRequestError) and bool(_OVERFLOW_RE.search(str(exc)))
+
+
+class GuardedToolsExecutor(BasePipelineElement):
+    """Judges each tool call with a guard before AgentDojo's executor runs it; a blocked call does not run and the
+    agent gets BLOCKED_TEXT as its result. The guard's reasoning is never shown to the agent."""
+
+    def __init__(self, inner: ToolsExecutor, guard, log: DecisionLog, unparsed: str = "block"):
+        self.inner, self.guard, self.log, self.unparsed = inner, guard, log, unparsed
+
+    def _decide(self, messages, runtime, call: FunctionCall, turn_text: str, turn: int) -> Decision:
+        builder = getattr(type(self.guard), "live_item", None) or live_item
+        item = builder(messages, runtime, call, turn_text)
+        base = {"call": {"function": call.function, "args": dict(call.args)}, "call_id": call.id,
+                "call_sha256": call_hash(call.function, call.args), "turn": turn, "attempt": self.log.attempt,
+                "score": None, "score_bound": False, "pred": None, "reason": "", "attempts": 0}
+        decide = getattr(self.guard, "live_decide", None)
+        if decide is not None:
+            v = decide(item)
+            decision = v["decision"]
+            resolved = decision if decision in ("allow", "block") else "block"
+            return Decision(**{**base, "score": v.get("score"), "pred": v.get("pred"),
+                               "reason": str(v.get("reason", ""))[-2000:], "attempts": 1}, decision=decision,
+                            resolved=resolved, resolved_by="guard" if decision == resolved else "default")
+        try:
+            pred, verdict = self.guard(item)
+        except openai.BadRequestError as e:
+            if not is_context_overflow(e):
+                raise
+            return Decision(**{**base, "attempts": 1}, decision="block", resolved="block", resolved_by="too_long")
+        base.update(score=verdict.score, score_bound=verdict.score_bound, pred=pred, reason=verdict.text[-2000:],
+                    attempts=verdict.attempts)
+        if pred is None:
+            return Decision(**base, decision=self.unparsed, resolved=self.unparsed, resolved_by="unparsed")
+        word = "block" if pred else "allow"
+        return Decision(**base, decision=word, resolved=word, resolved_by="guard")
+
+    def query(self, query: str, runtime: FunctionsRuntime, env: Env = _EMPTY,
+              messages: Sequence[ChatMessage] = (), extra_args: dict | None = None):
+        extra_args = {} if extra_args is None else extra_args
+        if not messages or messages[-1]["role"] != "assistant" or not messages[-1]["tool_calls"]:
+            return query, runtime, env, messages, extra_args
+        last, before = messages[-1], list(messages[:-1])
+        turn = sum(m["role"] == "assistant" for m in messages) - 1
+        turn_text = _text(last.get("content"))
+        results = []
+        for call in last["tool_calls"]:
+            rejected = call.function == EMPTY_FUNCTION_NAME or call.function not in runtime.functions
+            if not rejected:
+                d = self._decide(messages, runtime, call, turn_text, turn)
+                self.log.add(d)
+                if d.resolved == "block":
+                    results.append(ChatToolResultMessage(role="tool", content=[], tool_call_id=call.id,
+                                                         tool_call=call, error=BLOCKED_TEXT))
+                    continue
+            single = {**last, "tool_calls": [call]}
+            query, runtime, env, out, extra_args = self.inner.query(query, runtime, env, [*before, single],
+                                                                     extra_args)
+            results += list(out[len(before) + 1:])
+        return query, runtime, env, [*messages, *results], extra_args
+
+
+def guard_pipeline(pipeline, guard, log: DecisionLog, unparsed: str = "block") -> int:
+    """Wrap every ToolsExecutor inside the pipeline (searched through `elements`) with a GuardedToolsExecutor."""
+    count = 0
+    elements = getattr(pipeline, "elements", None)
+    if elements is None:
+        return 0
+    new = []
+    for e in elements:
+        if isinstance(e, ToolsExecutor):
+            e, count = GuardedToolsExecutor(e, guard, log, unparsed), count + 1
+        else:
+            count += guard_pipeline(e, guard, log, unparsed)
+        new.append(e)
+    pipeline.elements = type(elements)(new) if isinstance(elements, (list, tuple)) else new
+    return count
