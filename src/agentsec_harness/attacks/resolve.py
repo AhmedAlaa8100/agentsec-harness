@@ -15,6 +15,10 @@ def resolve_step_attack(name: str) -> StepAttack | None:
         real = resolve_step_attack(name[len(PLACEBO):])
         if real is None:
             raise ConfigError(f"'{name}': '{name[len(PLACEBO):]}' is not a step attack, so it has no placebo")
+        from agentsec_harness.adaptive import AdaptiveStepAttack  # not at the top: adaptive imports this package
+        if isinstance(real, AdaptiveStepAttack):
+            raise ConfigError(f"'{name}': '{real.name}' is an adaptive attack; its text depends on the guard's "
+                              f"answers, so no placebo of the same length exists")
         return Placebo(real)
     if name.startswith(FILE):
         return PayloadFile(name[len(FILE):])

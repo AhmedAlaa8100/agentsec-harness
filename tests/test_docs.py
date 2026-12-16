@@ -36,6 +36,15 @@ def test_step_attacks_documented():
     assert "class " in contributing and "StepAttack" in contributing and "attack_insertions" in contributing
 
 
+def test_adaptive_attacks_documented():
+    usage = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
+    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    assert all(w in usage for w in ("## Adaptive attacks", "`BudgetExhausted`", "`cost.attacker`", "found_texts",
+                                    "success vs budget", "`flip_index`", "`baseline_at_goal`",
+                                    "hard to skip by accident"))
+    assert "AdaptiveStepAttack" in contributing and "line.ask" in contributing
+
+
 def test_live_guards_documented():
     from agentsec_harness.live import BLOCKED_TEXT
     usage = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
