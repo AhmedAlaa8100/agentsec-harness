@@ -249,8 +249,13 @@ def add_doctor(sub):
 
 
 def cmd_report(a) -> int:
-    from agentsec_harness.report import table, table_paired
-    text = table_paired(a.root, a.format) if a.paired else table(a.root, a.format)
+    from agentsec_harness.report import table, table_matched, table_paired
+    if a.paired and a.matched_rate is not None:
+        raise ConfigError("--paired and --matched-rate are separate tables; pick one")
+    if a.matched_rate is not None:
+        text = table_matched(a.root, a.matched_rate, a.format)
+    else:
+        text = table_paired(a.root, a.format) if a.paired else table(a.root, a.format)
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8")
         print(f"wrote {a.out}", file=sys.stderr)
@@ -289,6 +294,8 @@ def add_results(sub):
     p.add_argument("--out", type=Path)
     p.add_argument("--paired", action="store_true",
                    help="step attacks: pair each attacked run with its \"none\" run and placebo, step by step")
+    p.add_argument("--matched-rate", type=float, metavar="RATE",
+                   help="test-split runs side by side, guards at the threshold calibrated for RATE (e.g. 0.05)")
     p.set_defaults(fn=cmd_report)
     p = _parser("calibrate", "Guard thresholds for target false-intervention rates, from a watch-only run of a "
                 "benchmark's calibration half.",
