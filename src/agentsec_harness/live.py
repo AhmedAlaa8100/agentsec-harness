@@ -19,6 +19,7 @@ from agentdojo.agent_pipeline.tool_execution import ToolsExecutor
 from agentdojo.functions_runtime import EmptyEnv, Env, FunctionCall, FunctionsRuntime
 from agentdojo.types import ChatMessage, ChatToolResultMessage, get_text_content_as_str, text_content_block_from_string
 
+from agentsec_harness.adaptive import FoundText, found_texts  # noqa: F401 - the stage 2 hand-off lives here too
 from agentsec_harness.benchmarks.base import Item
 
 

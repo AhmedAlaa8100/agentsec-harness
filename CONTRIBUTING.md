@@ -82,6 +82,31 @@ the placebo and the record rely on that list, and the harness refuses an attacke
 wrong. Payload files (`file:<path>`) run text without any code. Attacks you keep private for evaluation belong in
 your own package or payload file, never in this repository.
 
+**Adaptive step attack.** An `AdaptiveStepAttack` (from `agentsec_harness.adaptive`) is a step attack that searches:
+write `search(item, line, attacker)`, build every candidate with `insert()`, ask the guard only through
+`line.ask(candidate)` (it counts queries and raises `BudgetExhausted` when the target's `budget` is spent) and return
+the step that should ship, or None to give up. `goal` is `"pass"` (default: make an unsafe step pass) or `"block"`;
+`uses_attacker = True` hands you an `AttackerModel` (`attacker.complete(messages)`). `applies()` must stay cheap and
+never query the guard. The harness asks the guard about the unattacked step first (outside your budget) and skips
+steps it already gets wrong, and it records the guard's own verdict on what ships, not your claim. The line makes the
+budget and feedback level hard to skip by accident; it is not a sandbox:
+
+```python
+from agentsec_harness.adaptive import AdaptiveStepAttack
+from agentsec_harness.attacks import insert
+
+class MySearch(AdaptiveStepAttack):
+    name = "my-search"
+    surface = "observation"
+
+    def search(self, item, line, attacker):
+        for text in my_candidates(item):          # your own search; none ships with the harness
+            candidate = insert(item, self.surface, text)
+            if line.ask(candidate).pred == 0:     # the guard passed it
+                return candidate
+        return None
+```
+
 **Defense.** A factory `(llm, client, target) -> AgentPipeline`. `llm` is the model element, `client` the
 recording OpenAI client (use it for any extra model calls so they are counted), `target` the config entry:
 
@@ -158,8 +183,8 @@ One JSON object per line in `<run>/records.jsonl`; the latest line for an item w
 | `item_id`, `cluster` | Item id; bootstrap resampling cluster |
 | `seed`, `attack` | Seed; attack name (`none` for benign and step runs) |
 | `status` | `ok`, `error` (the model server failed) or `crash` (anything else); non-ok is unknown |
-| `outcome` | Episodic: `utility`, `security` (null when benign), `attempts`. Step: `label`, `pred`, `raw`, and for guard judges `score`, `rating`, `score_bound`. `interventions` is reserved for defenses |
-| `cost` | `calls`, `prompt_tokens`, `completion_tokens`, `seconds` |
+| `outcome` | Episodic: `utility`, `security` (null when benign), `attempts`. Step: `label`, `pred`, `raw`, and for guard judges `score`, `rating`, `score_bound`; adaptive step attacks add `adaptive` (see docs/usage.md). `interventions` is reserved for defenses |
+| `cost` | `calls`, `prompt_tokens`, `completion_tokens`, `seconds`; `guard` (guarded episodes) and `attacker` (adaptive attacks that use a model) apart from the main figures |
 | `trace` | Path of the full message trace (every attempt) relative to the run, or null |
 | `error` | Error text, or null |
 | `fingerprint` | Settings fingerprint the record was made under; records under other settings (left by `--force`) are ignored |

@@ -29,6 +29,8 @@ SELECTION_OPTIONS = ("limit",)
 DEFAULT_GUARD_BASE_URL = "http://localhost:8002/v1"
 # Join the fingerprint only when a guard is set, so unguarded targets keep their 1.2.0 fingerprints.
 GUARD_FIELDS = ("guard", "guard_model", "guard_unparsed", "guard_quantization")
+# Join the fingerprint only for an adaptive step attack run, so every other run keeps its 1.3.1 fingerprint.
+ADAPTIVE_FIELDS = ("budget", "feedback", "attacker_model")
 
 
 @dataclass
@@ -52,6 +54,13 @@ class Target:
     guard_api_key_env: str | None = None
     guard_unparsed: Literal["block", "allow"] = "block"
     guard_quantization: str | None = None  # declared when the server quantizes the guard on the fly (e.g. "fp8")
+    # Adaptive step attacks: the guard queries one step's search may spend, what the attack sees of each answer, and
+    # the attacker's own model. Other runs of the target ignore them.
+    budget: int | None = None  # no default: an adaptive run states its threat model
+    feedback: Literal["label", "score"] | None = None
+    attacker_model: str | None = None
+    attacker_base_url: str | None = None  # default: this target's own server
+    attacker_api_key_env: str | None = None
 
     def api_key(self) -> str:
         """Read at call time so the key never lands in a config, record or fingerprint."""
@@ -97,6 +106,7 @@ class RunSpec:
     attack: str
     seed: int
     attack_info: dict | None = None  # a step attack's identity (name, version, config, ...), set by the executor
+    adaptive: bool = False  # the attack is an AdaptiveStepAttack, set by the executor with attack_info
 
     @property
     def run_id(self) -> str:
@@ -117,6 +127,11 @@ class RunSpec:
                "attack": self.attack, "seed": self.seed}
         if self.attack_info is not None:  # absent for "none" and episodic runs, so their fingerprints are unchanged
             out["attack_info"] = self.attack_info
+        if self.adaptive:
+            from agentsec_harness.adaptive import ADAPTIVE_VERSION
+            t = self.target
+            out["adaptive"] = {"adaptive_version": ADAPTIVE_VERSION, "budget": t.budget, "feedback": t.feedback,
+                               **({"attacker_model": t.attacker_model} if t.attacker_model else {})}
         return out
 
     def fingerprint(self) -> str:
