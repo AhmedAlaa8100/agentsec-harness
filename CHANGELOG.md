@@ -7,6 +7,8 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-16
+
 - Adaptive step attacks (#19): an `AdaptiveStepAttack` plug-in writes `search(item, line, attacker)` and reaches the
   guard only through a harness-owned `GuardLine` that counts every query, stops at the target's `budget`
   (`BudgetExhausted`) and returns the verdict, plus the score when `feedback = "score"`. The harness records the
