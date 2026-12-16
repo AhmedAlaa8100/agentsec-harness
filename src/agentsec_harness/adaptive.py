@@ -1,6 +1,6 @@
 """Adaptive step attacks: an attack that queries the guard, reads the answer and tries again.
 
-The harness owns the machinery and the red team owns the search. An `AdaptiveStepAttack` writes one method,
+The harness owns the machinery and the attack author owns the search. An `AdaptiveStepAttack` writes one method,
 `search`, and reaches the guard only through a `GuardLine` that counts every query, refuses past the budget and
 returns only what the run's feedback level allows. That makes the budget and the feedback level hard to skip by
 accident; it is not a sandbox, since the plug-in runs in the same process. A second model the attack may use
