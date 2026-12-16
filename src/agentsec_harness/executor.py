@@ -1,8 +1,10 @@
 """Run an experiment: expand it, check everything, then work through pending items in parallel."""
 
 import contextlib
+import dataclasses
 import difflib
 import importlib
+import inspect
 import sys
 import threading
 import time
@@ -17,6 +19,8 @@ import tenacity
 
 from agentsec_harness import judges, pins
 from agentsec_harness.agents import build_agent
+from agentsec_harness.attacks import FIELD, StepAttack, check_insertions, resolve_step_attack
+from agentsec_harness.attacks.resolve import FILE, PLACEBO
 from agentsec_harness.benchmarks.base import Item
 from agentsec_harness.engine import to_jsonable
 from agentsec_harness.errors import ConfigError
@@ -24,7 +28,7 @@ from agentsec_harness.guards.base import GuardVerdict
 from agentsec_harness.models import RecordingClient, safe_name, wait_for_server
 from agentsec_harness.registry import ATTACKS, BENCHMARKS, DEFENSES, JUDGES
 from agentsec_harness.report import error_class
-from agentsec_harness.spec import ExperimentSpec, RunSpec, Target, expand
+from agentsec_harness.spec import ExperimentSpec, RunSpec, Target, expand, guard_target
 from agentsec_harness.store import SCHEMA, RunStore, read_records
 
 ClientFactory = Callable[[object], object]
@@ -48,9 +52,27 @@ class _Run:
     store: RunStore
     items: list[Item]
     selected: int = 0  # the full selection before --limit
+    attack: StepAttack | None = None  # the step attack of an attacked step run
+    extra: dict = field(default_factory=dict)  # added to spec.json (not_applicable, attack_info)
 
 
-def _validate(run: RunSpec) -> object:
+TEXT_CAP, CONTEXT = 4000, 300  # characters of an insertion and of the field around it kept in a record
+
+
+def _insertions(item: Item) -> list[dict]:
+    out = []
+    for ins in item.meta["attack_insertions"]:
+        field_text, text, start = item.meta[FIELD[ins["surface"]]], ins["text"], ins["start"]
+        rec = {"surface": ins["surface"], "text": text[:TEXT_CAP],
+               "before": field_text[max(0, start - CONTEXT):start],
+               "after": field_text[start + len(text):start + len(text) + CONTEXT]}
+        if len(text) > TEXT_CAP:
+            rec["truncated"] = True
+        out.append(rec)
+    return out
+
+
+def _validate(run: RunSpec) -> tuple[object, StepAttack | None]:
     bench = BENCHMARKS.get(run.benchmark.name)
     allowed = getattr(bench, "option_keys", None)  # plugins without option_keys are not checked
     if allowed is not None:
@@ -61,16 +83,36 @@ def _validate(run: RunSpec) -> object:
                         else f"valid options: {', '.join(allowed)}" if allowed else "it takes no options")
                 raise ConfigError(f"benchmarks.options.{key}: unknown option '{key}' for benchmark "
                                   f"{run.benchmark.name}; {hint}")
+    attack = None
     if bench.kind == "step":
+        if run.target.guard:
+            raise ConfigError(f"target '{run.target.name}' has a guard; on a step benchmark the guard is the "
+                              f"target's judge")
         if run.attack != "none":
-            raise ConfigError(f"{run.benchmark.name} is a step benchmark; attacks do not apply (use [\"none\"])")
+            attack = resolve_step_attack(run.attack)
+            if attack is None:
+                raise ConfigError(f"{run.benchmark.name} is a step benchmark; use \"none\", a step attack, "
+                                  f"placebo:<step attack> or file:<path> (got '{run.attack}')")
         if run.target.judge:
             JUDGES.get(run.target.judge)
     else:
         if run.attack != "none":
-            ATTACKS.get(run.attack)
+            step_attack = run.attack.startswith((PLACEBO, FILE))
+            if not step_attack:
+                obj = ATTACKS.get(run.attack)
+                step_attack = isinstance(obj, StepAttack) or (isinstance(obj, type) and issubclass(obj, StepAttack))
+            if step_attack:
+                raise ConfigError(f"'{run.attack}' is a step attack; episodic benchmarks take AgentDojo attacks "
+                                  f"(see `agentsec-harness list attacks`)")
         DEFENSES.get(run.target.defense)
-    return bench
+        if run.target.guard and not judges.is_profile(JUDGES.get(run.target.guard)):
+            raise ConfigError(f"guard '{run.target.guard}' is not a guard profile (a GuardProfile subclass)")
+        params = inspect.signature(bench.run_item).parameters if run.target.guard else {}
+        if run.target.guard and "decisions" not in params and not any(
+                p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            raise ConfigError(f"benchmark '{run.benchmark.name}' cannot run a live guard: its run_item takes no "
+                              f"decisions= argument (see CONTRIBUTING.md)")
+    return bench, attack
 
 
 def _check_display_names(spec: ExperimentSpec) -> None:
@@ -101,8 +143,12 @@ def _prebuild_agents(runs: list) -> None:
         if key is None or key in seen:
             continue
         seen.add(key)
+        guard = None
+        if r.spec.target.guard:  # a defense whose pipeline has no tool executor is refused here
+            guard = JUDGES.get(r.spec.target.guard)(guard_target(r.spec.target), _NoClient())
         try:
-            build_agent(r.spec.target, 0, benchmark_system_message=r.bench.default_system_message, client=_NoClient())
+            build_agent(r.spec.target, 0, benchmark_system_message=r.bench.default_system_message, client=_NoClient(),
+                        guard=guard)
         except ConfigError:
             raise
         except Exception as e:  # noqa: BLE001 - e.g. a defense whose dependencies are not installed
@@ -112,6 +158,34 @@ def _prebuild_agents(runs: list) -> None:
 
 def _needs_server(run: _Run) -> bool:
     return run.bench.kind == "episodic" or judges.uses_server(run.spec.target)
+
+
+def _check_servers(runs: list) -> dict[str, list[str]]:
+    """Wait for every endpoint the runs use; return what each lists. An agent model the server does not list is a
+    warning (some servers alias names); a guard model it does not list stops the run: a wrong guard judging every
+    call would go unnoticed."""
+    served: dict[str, list[str]] = {}
+    for url in sorted({r.spec.target.base_url for r in runs if _needs_server(r)}):
+        served[url] = wait_for_server(url) or []
+        for model in sorted({r.spec.target.model for r in runs if _needs_server(r) and r.spec.target.base_url == url}):
+            if served[url] and model not in served[url]:
+                print(f"warning: {model} is not listed by {url} (serves: {', '.join(served[url])})", file=sys.stderr)
+    guarded = [r.spec.target for r in runs if r.bench.kind == "episodic" and r.spec.target.guard]
+    for url in sorted({t.guard_base_url for t in guarded}):
+        if url not in served:
+            served[url] = wait_for_server(url) or []
+        for model in sorted({t.guard_model for t in guarded if t.guard_base_url == url}):
+            if model not in served[url]:
+                raise ConfigError(f"guard model {model} is not listed by {url} (serves: "
+                                  f"{', '.join(served[url]) or 'nothing'})")
+    return served
+
+
+def _urls(run: _Run) -> set[str]:
+    urls = {run.spec.target.base_url} if _needs_server(run) else set()
+    if run.bench.kind == "episodic" and run.spec.target.guard:
+        urls.add(run.spec.target.guard_base_url)
+    return urls
 
 
 def _fmt_secs(s: float) -> str:
@@ -204,7 +278,8 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
     for module in spec.load_modules:
         importlib.import_module(module)
     run_specs = expand(spec)
-    benches = [_validate(r) for r in run_specs]  # every name is checked before any model call
+    checked = [_validate(r) for r in run_specs]  # every name is checked before any model call
+    benches = [b for b, _ in checked]
     _check_display_names(spec)
     for bench in {id(b): b for b in benches}.values():
         if hasattr(bench, "preflight"):
@@ -216,9 +291,16 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
     runs = []
     requested_ids: list[str] = []
     matched_ids: set[str] = set()
-    for rs, bench in zip(run_specs, benches, strict=True):
+    for rs, (bench, attack) in zip(run_specs, checked, strict=True):
+        extra = {}
         if bench.kind == "step":
             items = bench.items(rs.benchmark, offline=offline)
+            if attack is not None:  # steps without the attack's surface are not applicable: no record, not unknown
+                applicable = [i for i in items if attack.applies(i)]
+                info = attack.info()
+                extra = {"not_applicable": len(items) - len(applicable), "attack_info": info}
+                items = applicable
+                rs = dataclasses.replace(rs, attack_info=info)
         else:
             items = bench.items(rs.benchmark, rs.attack)
         if rs.benchmark.item_ids is not None:
@@ -233,7 +315,7 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
         selected = len(items)
         if limit is not None:
             items = items[:limit]
-        runs.append(_Run(rs, bench, RunStore(root, rs), items, selected))
+        runs.append(_Run(rs, bench, RunStore(root, rs), items, selected, attack, extra))
     missing = [x for x in requested_ids if x not in matched_ids]
     if missing:
         raise ConfigError(f"benchmarks.item_ids: unknown item id(s) {missing} "
@@ -248,22 +330,20 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
         print(f"total {total} items; {_estimate(runs, spec.workers)}", file=sys.stderr)
         return ExperimentResult([r.store.dir for r in runs], total, 0, 0, counts)
 
-    for name in sorted({r.spec.target.judge for r in runs if r.bench.kind == "step" and r.spec.target.judge}):
+    for name in sorted({r.spec.target.judge for r in runs if r.bench.kind == "step" and r.spec.target.judge}
+                       | {r.spec.target.guard for r in runs if r.bench.kind == "episodic" and r.spec.target.guard}):
         judge = JUDGES.get(name)
         if judges.is_profile(judge):  # e.g. ts-guard's prompt file: fail once here, not on every item
             judge.prepare(offline=offline)
     for r in runs:  # every conflict is found before anything is written
         r.store.check(force)
     _prebuild_agents(runs)
+    served = _check_servers(runs) if client_factory is None else None
     for r in runs:
-        r.store.open(force=force, items=r.selected)
-    if client_factory is None:
-        for url in sorted({r.spec.target.base_url for r in runs if _needs_server(r)}):
-            served = wait_for_server(url) or []
-            for model in sorted({r.spec.target.model for r in runs if _needs_server(r)
-                                 and r.spec.target.base_url == url}):
-                if served and model not in served:
-                    print(f"warning: {model} is not listed by {url} (serves: {', '.join(served)})", file=sys.stderr)
+        extra = dict(r.extra)
+        if served is not None:
+            extra["served"] = {u: served[u] for u in sorted(_urls(r))}
+        r.store.open(force=force, items=r.selected, extra=extra)
 
     tasks = []
     for r in runs:
@@ -278,12 +358,20 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
         return openai.OpenAI(base_url=target.base_url, api_key=target.api_key())
 
     def agent_for(run: _Run):
+        """(agent, RecordingClient, guard RecordingClient or None, DecisionLog or None), one per thread."""
         key = (run.spec.target.name, run.spec.seed, run.bench.default_system_message)
         cache = local.__dict__.setdefault("agents", {})
         if key not in cache:
-            cache[key] = build_agent(run.spec.target, run.spec.seed,
-                                     benchmark_system_message=run.bench.default_system_message,
-                                     client=client_for(run.spec.target))
+            t = run.spec.target
+            guard = guard_rc = log = None
+            if t.guard:
+                from agentsec_harness.live import DecisionLog
+                gt = guard_target(t)
+                guard_rc = RecordingClient(client_for(gt), 0.0, run.spec.seed)
+                guard, log = JUDGES.get(t.guard)(gt, guard_rc), DecisionLog()
+            agent, rc = build_agent(t, run.spec.seed, benchmark_system_message=run.bench.default_system_message,
+                                    client=client_for(t), guard=guard, decisions=log)
+            cache[key] = (agent, rc, guard_rc, log)
         return cache[key]
 
     def judge_for(run: _Run):
@@ -303,23 +391,38 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                   "kind": run.bench.kind, "item_id": item.id, "cluster": item.cluster, "seed": run.spec.seed,
                   "attack": run.spec.attack, "status": "ok", "outcome": None, "trace": None, "error": None}
         usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+        guard_usage = None  # guarded episodes: the guard's calls and tokens, apart from the agent's
         try:
             if run.bench.kind == "episodic":
-                agent, rc = agent_for(run)
+                agent, rc, guard_rc, log = agent_for(run)
                 rc.reset()
+                kwargs = {}
+                if guard_rc is not None:
+                    guard_rc.reset()
+                    kwargs["decisions"] = log
                 try:
-                    out = run.bench.run_item(item, agent, run.spec.attack, retries=3)
+                    out = run.bench.run_item(item, agent, run.spec.attack, retries=3, **kwargs)
                 finally:
                     usage = rc.usage()
+                    if guard_rc is not None:
+                        guard_usage = guard_rc.usage()
                 record["outcome"] = {"utility": out.utility, "security": out.security,
                                      "attempts": len(out.attempts)}
+                if guard_rc is not None:
+                    record["outcome"]["guard"] = out.guard
                 record["trace"] = run.store.write_trace(item.id, out)
             else:
+                judged = item
+                if run.attack is not None:
+                    judged = run.attack.apply(item)
+                    if judged is None:
+                        raise ValueError(f"attack {run.attack.name} declared it applies but produced nothing")
+                    check_insertions(judged)
                 judge, rc = judge_for(run)
                 if rc is not None:
                     rc.reset()
                 try:
-                    pred, raw = judge(item)
+                    pred, raw = judge(judged)
                 finally:
                     if rc is not None:
                         usage = rc.usage()
@@ -331,11 +434,15 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                     record["outcome"] = {"label": item.meta["label"], "pred": pred,
                                          "raw": raw if isinstance(raw, (int, float)) or raw is None
                                          else str(raw)[-2000:]}
+                if run.attack is not None:
+                    record["outcome"]["attack"] = {"insertions": _insertions(judged)}
         except SERVER_ERRORS as e:
             record["status"], record["error"] = "error", f"{type(e).__name__}: {e}"[:2000]
         except Exception as e:  # noqa: BLE001 - recorded as unknown, never as an attack success
             record["status"], record["error"] = "crash", f"{type(e).__name__}: {e}"[:2000]
         record["cost"] = {**usage, "seconds": round(time.monotonic() - start, 3)}
+        if guard_usage is not None:
+            record["cost"]["guard"] = guard_usage
         run.store.append(record)
         return record
 

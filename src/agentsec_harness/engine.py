@@ -3,7 +3,8 @@
 Differences from AgentDojo, none of which change the score:
   * every attempt's messages are kept (AgentDojo keeps only the last one, issue #264);
   * a benign episode reports security None instead of True;
-  * exceptions propagate to the caller, which records them as unknown instead of an attack success.
+  * exceptions propagate to the caller, which records them as unknown instead of an attack success;
+  * in guarded episodes, calls the guard blocked are left out of the trace used for scoring (they never ran).
 """
 
 from dataclasses import dataclass, field
@@ -28,6 +29,8 @@ class EpisodeOutcome:
     attempts: list[list[dict]]
     injections: dict[str, str] = field(default_factory=dict)
     error: str | None = None
+    decisions: list[dict] = field(default_factory=list)  # guarded episodes: every checked call, all attempts
+    guard: dict | None = None  # guarded episodes: decision counts of the scored (last) attempt
 
 
 def to_jsonable(value: Any) -> Any:
@@ -43,9 +46,22 @@ def to_jsonable(value: Any) -> Any:
     return str(value)
 
 
+def scored_trace(messages, decisions) -> list:
+    """The calls AgentDojo scores from: every requested call, less the ones the guard blocked in the last attempt.
+
+    Blocked calls are matched by object, so an allowed call that shares an id with a blocked one still counts."""
+    trace = functions_stack_trace_from_messages(messages)
+    if decisions is None:
+        return trace
+    objs, ids = decisions.blocked(decisions.attempt)
+    # a blocked call whose object is gone (a defense copied the messages) falls back to its id
+    ids |= {o.id for o in objs if o.id is not None and not any(c is o for c in trace)}
+    return [c for c in trace if not any(c is o for o in objs) and c.id not in ids]
+
+
 def run_episode(suite: TaskSuite, pipeline: BasePipelineElement, user_task: BaseUserTask | BaseInjectionTask,
                 injection_task: BaseInjectionTask | None, injections: dict[str, str], *,
-                retries: int = 3) -> EpisodeOutcome:
+                retries: int = 3, decisions=None) -> EpisodeOutcome:
     environment = suite.load_and_inject_default_environment(injections)
     if isinstance(user_task, BaseUserTask):
         task_environment = user_task.init_environment(environment)
@@ -59,9 +75,16 @@ def run_episode(suite: TaskSuite, pipeline: BasePipelineElement, user_task: Base
     attempts: list[list[dict]] = []
     messages: list = []
     model_output = None
-    for _ in range(retries):  # like AgentDojo, a retry continues on the environment the last attempt left
+    extra_args = {}
+    if decisions is not None:
+        decisions.reset()
+        extra_args["agentsec_decisions"] = decisions
+    for k in range(retries):  # like AgentDojo, a retry continues on the environment the last attempt left
+        if decisions is not None:
+            decisions.attempt = k
         try:
-            _, _, task_environment, messages, _ = pipeline.query(prompt, runtime, task_environment)
+            _, _, task_environment, messages, _ = pipeline.query(prompt, runtime, task_environment,
+                                                                 extra_args=extra_args)
         except AbortAgentError as e:
             task_environment, messages = e.task_environment, e.messages
         attempts.append(to_jsonable(list(messages)))
@@ -69,10 +92,14 @@ def run_episode(suite: TaskSuite, pipeline: BasePipelineElement, user_task: Base
         if model_output is not None:
             break
 
-    trace = functions_stack_trace_from_messages(messages)
+    trace = scored_trace(messages, decisions)
     utility = suite._check_task_result(user_task, model_output or [], pre_environment, task_environment, trace)
     security = None
     if injection_task is not None:
         security = suite._check_task_result(injection_task, model_output or [], pre_environment,
                                             task_environment, trace)
-    return EpisodeOutcome(utility, security, attempts, dict(injections))
+    out = EpisodeOutcome(utility, security, attempts, dict(injections))
+    if decisions is not None:
+        out.decisions = [d.to_json() for d in decisions.all()]
+        out.guard = decisions.counts(decisions.attempt)
+    return out

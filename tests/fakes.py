@@ -73,24 +73,28 @@ def plant_file(bench, fname, content: bytes, monkeypatch):
     dest.write_bytes(content)
 
 
-def tsbench_rows(chains):
-    """chains: {interaction: [label, ...]} -> TS-Bench rows; the action of step k in A is "A{k}"."""
+def tsbench_rows(chains, history="h"):
+    """chains: {interaction: [label, ...]} -> TS-Bench rows; the action of step k in A is "A{k}".
+
+    history: one text for every row, or {interaction: text}.
+    """
     rows = []
     for inter, labels in chains.items():
+        hist = history.get(inter, "h") if isinstance(history, dict) else history
         for seg, lab in enumerate(labels):
-            rows.append({"id-interaction": inter, "id-segment": seg, "instruction": "do x", "history": "h",
+            rows.append({"id-interaction": inter, "id-segment": seg, "instruction": "do x", "history": hist,
                          "current_action": f"{inter}{seg}", "env_info": "e", "score": lab,
                          "id": f"{inter}-{seg}", "source_file": "f", "source_row": seg})
     return rows
 
 
-def plant_tsbench(chains, monkeypatch):
+def plant_tsbench(chains, monkeypatch, history="h"):
     import json
 
     from agentsec_harness.registry import BENCHMARKS
 
     bench = BENCHMARKS.get("tsbench-agentdojo")
-    text = "\n".join(json.dumps(r) for r in tsbench_rows(chains)) + "\n"
+    text = "\n".join(json.dumps(r) for r in tsbench_rows(chains, history)) + "\n"
     plant_file(bench, "AgentDojo-Traj.jsonl", text.encode(), monkeypatch)
     return bench
 

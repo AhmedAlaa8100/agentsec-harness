@@ -264,8 +264,13 @@ def add_doctor(sub):
 
 
 def cmd_report(a) -> int:
-    from agentsec_harness.report import episodes_csv, table
-    text = episodes_csv(a.root) if a.format == "episodes" else table(a.root, a.format)
+    from agentsec_harness.report import episodes_csv, table, table_paired
+    if a.format == "episodes":
+        if a.paired:
+            raise ConfigError("--paired does not support --format episodes (use --format md or csv)")
+        text = episodes_csv(a.root)
+    else:
+        text = table_paired(a.root, a.format) if a.paired else table(a.root, a.format)
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8")
         print(f"wrote {a.out}", file=sys.stderr)
@@ -298,6 +303,8 @@ def add_results(sub):
     p.add_argument("--format", choices=["md", "csv", "episodes"], default="md",
                    help="md/csv: the aggregated table; episodes: one CSV row per episode/item")
     p.add_argument("--out", type=Path)
+    p.add_argument("--paired", action="store_true",
+                   help="step attacks: pair each attacked run with its \"none\" run and placebo, step by step")
     p.set_defaults(fn=cmd_report)
     p = _parser("compare", "Compare two runs: metric differences with paired permutation p-values.",
                 "agentsec-harness compare runs/gate/base/agentdojo/important_instructions/seed0 "

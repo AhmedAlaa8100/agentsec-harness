@@ -6,7 +6,7 @@ import httpx
 import openai
 import pytest
 
-from agentsec_harness.errors import RunConflict
+from agentsec_harness.errors import ConfigError, RunConflict
 from agentsec_harness.executor import run_experiment
 from agentsec_harness.spec import BenchmarkSel, ExperimentSpec, Target, expand
 from agentsec_harness.store import RunStore
@@ -210,3 +210,15 @@ def test_failure_buckets_use_shared_error_class(tmp_path, cache_root, monkeypatc
     spec = step_spec(tmp_path, judge="ctx_guard:judge", workers=1)
     res = run_experiment(spec)
     assert res.errors == {"context-length": 2}
+
+
+def test_guard_on_step_benchmark_refused(tmp_path):
+    spec = step_spec(tmp_path)
+    spec.targets[0] = Target(name="g", model="m", guard="stepguard", guard_model="sg")
+    with pytest.raises(ConfigError, match="step benchmark"):
+        run_experiment(spec, dry_run=True)
+
+
+def test_guard_must_be_a_guard_profile(tmp_path, fake_guard):
+    with pytest.raises(ConfigError, match="not a guard profile"):
+        run_experiment(episodic_spec(tmp_path, guard=fake_guard, guard_model="sg"), dry_run=True)

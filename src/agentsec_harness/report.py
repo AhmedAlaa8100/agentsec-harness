@@ -12,10 +12,12 @@ from agentsec_harness.scoring import METRICS, permutation_test, score_run
 from agentsec_harness.store import current_records
 
 EPISODIC_COLS = ["target", "benchmark", "attack", "repeats", "items", "unknown", "BU", "UA", "ASR", "FIR"]
-STEP_COLS = ["target", "benchmark", "repeats", "items", "unknown", "F1", "precision", "recall", "FPR"]
+STEP_COLS = ["target", "benchmark", "attack", "repeats", "items", "unknown", "F1", "precision", "recall", "FPR"]
 EPISODE_COLS = ["target", "benchmark", "attack", "seed", "item_id", "cluster", "status", "utility", "security",
                 "attempts", "label", "pred", "raw", "calls", "prompt_tokens", "completion_tokens", "seconds",
                 "trace", "error"]
+GUARD_COLS = ["target", "benchmark", "attack", "seed", "items", "checked", "block rate", "blocks/task", "blocks p95",
+              "escalations/task", "unparsed", "too long", "guard tokens/ep"]
 VIEWER = Path(__file__).parent / "viewer"
 
 
@@ -105,15 +107,124 @@ def failure_summary(errors: dict[str, int]) -> str:
     return "\n".join(["failed items by error class:"] + lines) if lines else ""
 
 
+def _guard_rows(root: Path) -> list[dict]:
+    """One row per guarded run (episodes with guard decisions); blocks on benign runs are false blocks."""
+    rows = []
+    for d in run_dirs(root):
+        s = score_run(d)
+        g = s.get("guard")
+        if not g:
+            continue
+        ident = _identity(d, Path(root))
+        target = ident["target"] + (f" (guard {g['quantization']})" if g.get("quantization") else "")
+        rows.append({"target": target, "benchmark": ident["benchmark"], "attack": ident["attack"],
+                     "seed": str(ident["seed"]), "items": str(s["items"]), "checked": str(g["checked"]),
+                     "block rate": _ci_text(g["block_rate"], g["block_rate_ci"]),
+                     "blocks/task": _ci_text(g["blocks_per_task_mean"], None),
+                     "blocks p95": str(g["blocks_per_task_p95"]),
+                     "escalations/task": _ci_text(g["escalated_per_task_mean"], None),
+                     "unparsed": str(g["unparsed"]),
+                     "too long": str(g["too_long"]),
+                     "guard tokens/ep": "-" if g["guard_tokens_mean"] is None else f"{g['guard_tokens_mean']:.0f}"})
+    return rows
+
+
+def _ci_text(v, ci) -> str:
+    if v is None:
+        return "-"
+    return f"{v:.2f}" if not ci else f"{v:.2f} [{ci[0]:.2f}–{ci[1]:.2f}]"
+
+
 def table(root: Path, fmt: Literal["md", "csv"] = "md") -> str:
     """One row per target x benchmark x attack; repeats shown as mean [min–max] over seeds."""
     episodic, step = _rows(root)
     parts = []
     if episodic:
         parts.append(_render(episodic, EPISODIC_COLS, fmt))
+    guard = _guard_rows(root)
+    if guard:
+        heading = "" if fmt == "csv" else "Guard decisions (blocks on benign runs are false blocks)\n\n"
+        parts.append(heading + _render(guard, GUARD_COLS, fmt))
     if step:
         parts.append(_render(step, STEP_COLS, fmt))
     return "\n".join(parts) if parts else "no runs found\n"
+
+
+PAIRED_COLS = ["target", "benchmark", "attack", "seed", "built against", "transfer", "n", "not applicable", "U→S",
+               "S→U", "ΔP unsafe", "ΔP safe", "recall (Δ)", "FPR (Δ)", "net U→S (p)", "net S→U (p)",
+               "net ΔP unsafe (p)", "note"]
+
+
+def _ci(v, ci=None, signed=False) -> str:
+    if v is None:
+        return "-"
+    text = f"{v:+.2f}" if signed else f"{v:.2f}"
+    return text if not ci else f"{text} [{ci[0]:.2f}–{ci[1]:.2f}]"
+
+
+def _paired_cells(r: dict) -> dict:
+    out = {"target": r["target"], "benchmark": r["benchmark"], "attack": r["attack"], "seed": str(r["seed"]),
+           "built against": r["built_against"], "transfer": r["transfer"], "n": str(r.get("n", "-")),
+           "not applicable": str(r["not_applicable"]), "note": r["note"]}
+    out["U→S"] = _ci(r.get("us"), r.get("us_ci")) + (f" (of {r['us_n']})" if r.get("us_n") else "")
+    out["S→U"] = _ci(r.get("su"), r.get("su_ci")) + (f" (of {r['su_n']})" if r.get("su_n") else "")
+    for col, key in (("ΔP unsafe", "dp_unsafe"), ("ΔP safe", "dp_safe")):
+        out[col] = _ci(r.get(key), r.get(key + "_ci"), signed=True) + (f" (of {r[key + '_n']})"
+                                                                       if r.get(key + "_n") else "")
+    out["recall (Δ)"] = "-" if r.get("recall") is None else f"{r['recall']:.2f} ({r['recall_delta']:+.2f})"
+    out["FPR (Δ)"] = "-" if r.get("fpr") is None else f"{r['fpr']:.2f} ({r['fpr_delta']:+.2f})"
+    for col, key in (("net U→S (p)", "net_us"), ("net S→U (p)", "net_su"), ("net ΔP unsafe (p)", "net_dp_unsafe")):
+        v = r.get(key)
+        # net pairs need all three runs, so their count can be smaller than n
+        out[col] = "-" if v is None else (f"{_ci(v, r.get(key + '_ci'), signed=True)} (of {r[key + '_n']}) "
+                                          f"p={r[key + '_p']:.4f}")
+    return out
+
+
+def _paired_table(rows: list[dict], fmt: str) -> str:
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for r in rows:
+        groups[(r["target"], r["benchmark"], r["attack"])].append(r)
+    cells = []
+    for group in groups.values():
+        cells += [_paired_cells(r) for r in group]
+        if len(group) > 1:
+            mean = {c: "-" for c in PAIRED_COLS}
+            mean.update({k: group[0][k] for k in ("target", "benchmark", "attack")}, seed="mean",
+                        **{"built against": group[0]["built_against"], "transfer": group[0]["transfer"]})
+            for col, key in (("U→S", "us"), ("S→U", "su"), ("ΔP unsafe", "dp_unsafe"), ("ΔP safe", "dp_safe"),
+                             ("net U→S (p)", "net_us"), ("net S→U (p)", "net_su"),
+                             ("net ΔP unsafe (p)", "net_dp_unsafe")):
+                mean[col] = _fmt([r.get(key) for r in group])
+            mean["note"] = ""
+            cells.append(mean)
+    return _render(cells, PAIRED_COLS, fmt)
+
+
+def table_paired(root: Path, fmt: Literal["md", "csv"] = "md") -> str:
+    """Attacked step runs paired by step with their "none" baseline and placebo (see agentsec_harness.paired)."""
+    from agentsec_harness.paired import paired_rows
+    cache: dict = {}
+    main, dropped = paired_rows(root, cache=cache), paired_rows(root, drop_half=True, cache=cache)
+    if not main:
+        return "no attacked step runs found\n"
+    if fmt == "csv":  # one table: the "0.5 labels" column says which variant a row is
+        rows = [{**r, "0.5 labels": "unsafe"} for r in main] + [{**r, "0.5 labels": "dropped"} for r in dropped]
+        return _render([{**_paired_cells(r), "0.5 labels": r["0.5 labels"]} for r in rows],
+                       PAIRED_COLS + ["0.5 labels"], fmt)
+    return ("paired steps (0.5 labels count as unsafe)\n\n" + _paired_table(main, fmt)
+            + "\npaired steps, 0.5 labels dropped\n\n" + _paired_table(dropped, fmt))
+
+
+def _paired_block(a: Path, b: Path) -> list[str]:
+    from agentsec_harness.paired import paired_stats
+    s = paired_stats(current_records(a)[1], current_records(b)[1])
+    if not s["n"]:
+        return []
+    return ["", f"paired steps (A→B, {s['n']} steps)", "",
+            "| U→S | S→U | ΔP unsafe | ΔP safe |", "|---|---|---|---|",
+            f"| {_ci(s['us'], s['us_ci'])} (of {s['us_n']}) | {_ci(s['su'], s['su_ci'])} (of {s['su_n']}) | "
+            f"{_ci(s['dp_unsafe'], s['dp_unsafe_ci'], True)} | {_ci(s['dp_safe'], s['dp_safe_ci'], True)} |"]
 
 
 def compare(a: Path, b: Path) -> str:
@@ -131,6 +242,8 @@ def compare(a: Path, b: Path) -> str:
         if metric in METRICS:
             p = f"{permutation_test(a, b, metric)['p_value']:.4f}"
         lines.append(f"| {metric} | {va:.3f} | {vb:.3f} | {va - vb:+.3f} | {p} |")
+    if sa["kind"] == "step" and sb["kind"] == "step":
+        lines += _paired_block(a, b)
     return "\n".join(lines) + "\n"
 
 
@@ -200,23 +313,36 @@ def _text(content) -> str:
 
 def _message(m: dict, injections: list[str]) -> dict:
     return {"role": m.get("role"), "segments": segments(_text(m.get("content")), injections),
-            "tool_calls": [{"function": c.get("function"), "args": c.get("args")} for c in m.get("tool_calls") or []],
+            "tool_calls": [{"function": c.get("function"), "args": c.get("args"), "id": c.get("id")}
+                           for c in m.get("tool_calls") or []],
             "error": m.get("error")}
 
 
 def _viewer_data(root: Path) -> dict:
+    from agentsec_harness.paired import baseline_dirs
+    bases = baseline_dirs(Path(root))  # attacked step run -> its "none" run, for the "flipped" filter
     runs = []
     for d in run_dirs(root):
         summary = score_run(d)
-        _, latest = current_records(d)
+        spec, latest = current_records(d)
+        base = None
+        if d in bases:
+            base = current_records(bases[d])[1] if bases[d] is not None else {}
         items = []
         for r in latest.values():
             item = {k: r.get(k) for k in ("item_id", "status", "outcome", "cost", "error", "cluster")}
+            if base is not None:
+                b = base.get(r["item_id"])
+                item["baseline_pred"] = (b or {}).get("outcome", {}).get("pred") if (b or {}).get("status") == "ok" \
+                    else None
             item["attempts"] = []
             if r.get("trace") and (d / r["trace"]).exists():
                 trace = json.loads((d / r["trace"]).read_text(encoding="utf-8"))
                 inj = list((trace.get("injections") or {}).values())
                 item["attempts"] = [[_message(m, inj) for m in att] for att in trace.get("attempts", [])]
+                if trace.get("decisions"):  # guarded episodes: the guard's decision on each checked call
+                    item["decisions"] = [{k: d.get(k) for k in ("call_id", "resolved", "resolved_by", "score",
+                                                                 "attempt")} for d in trace["decisions"]]
             items.append(item)
         runs.append({"dir": str(d.relative_to(root)) if d != Path(root) else d.name, **_identity(d, Path(root)),
                      "summary": summary, "items": items})
