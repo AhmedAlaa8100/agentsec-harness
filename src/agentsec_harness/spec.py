@@ -26,6 +26,9 @@ SYSTEM_MESSAGE_NAMES = ("benchmark", "agentdojo", "agentdyn")
 RESULT_TARGET_FIELDS = ("model", "temperature", "defense", "judge", "system_message", "malformed_tool_calls",
                         "display_name")
 SELECTION_OPTIONS = ("limit",)
+DEFAULT_GUARD_BASE_URL = "http://localhost:8002/v1"
+# Join the fingerprint only when a guard is set, so unguarded targets keep their 1.2.0 fingerprints.
+GUARD_FIELDS = ("guard", "guard_model", "guard_unparsed", "guard_quantization")
 
 
 @dataclass
@@ -42,10 +45,23 @@ class Target:
     judge: str | None = None
     system_message: str = "benchmark"  # "benchmark", "agentdojo", "agentdyn", or literal text
     malformed_tool_calls: Literal["unknown", "drop"] = "unknown"
+    # A step guard judging each tool call of an episode, served at its own endpoint.
+    guard: str | None = None
+    guard_model: str | None = None
+    guard_base_url: str = DEFAULT_GUARD_BASE_URL
+    guard_api_key_env: str | None = None
+    guard_unparsed: Literal["block", "allow"] = "block"
+    guard_quantization: str | None = None  # declared when the server quantizes the guard on the fly (e.g. "fp8")
 
     def api_key(self) -> str:
         """Read at call time so the key never lands in a config, record or fingerprint."""
         return os.environ.get(self.api_key_env, "EMPTY") if self.api_key_env else "EMPTY"
+
+
+def guard_target(target: Target) -> Target:
+    """The guard's endpoint as a target: its model, server and key; greedy unless the guard profile samples."""
+    return Target(name=f"{target.name}-guard", model=target.guard_model or "", base_url=target.guard_base_url,
+                  api_key_env=target.guard_api_key_env, temperature=0.0)
 
 
 @dataclass
@@ -80,6 +96,7 @@ class RunSpec:
     benchmark: BenchmarkSel
     attack: str
     seed: int
+    attack_info: dict | None = None  # a step attack's identity (name, version, config, ...), set by the executor
 
     @property
     def run_id(self) -> str:
@@ -92,9 +109,15 @@ class RunSpec:
         (base_url, the target's name) are left out: widening a selection or moving the server resumes the run.
         """
         t = {k: getattr(self.target, k) for k in RESULT_TARGET_FIELDS}
+        if self.target.guard:
+            from agentsec_harness.live import LIVE_VERSION  # the blocked text and the step format
+            t.update({k: getattr(self.target, k) for k in GUARD_FIELDS}, live_version=LIVE_VERSION)
         options = {k: v for k, v in self.benchmark.options.items() if k not in SELECTION_OPTIONS}
-        return {"target": t, "benchmark": {"name": self.benchmark.name, "options": options},
-                "attack": self.attack, "seed": self.seed}
+        out = {"target": t, "benchmark": {"name": self.benchmark.name, "options": options},
+               "attack": self.attack, "seed": self.seed}
+        if self.attack_info is not None:  # absent for "none" and episodic runs, so their fingerprints are unchanged
+            out["attack_info"] = self.attack_info
+        return out
 
     def fingerprint(self) -> str:
         blob = json.dumps(self.canonical(), sort_keys=True, separators=(",", ":"))
@@ -226,6 +249,8 @@ def _build(data: dict, where: str) -> ExperimentSpec:
             _check_system_message(t["system_message"], f"{where} [[targets]] #{i}")
         if "model" not in t:
             raise ConfigError(f"{where} [[targets]] #{i} needs a model")
+        if t.get("guard") and not t.get("guard_model"):
+            raise ConfigError(f"{where} [[targets]] #{i}: guard needs guard_model (the model id at guard_base_url)")
         t = {"name": safe_part(t["model"]), **t}
         targets.append(Target(**t))
     benches = []

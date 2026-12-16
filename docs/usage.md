@@ -19,7 +19,7 @@ The `configs/`, `docker/` and `scripts/` folders are in the repository, not in t
 | `agentsec-harness eval [CONFIG] [flags]` | Run an experiment, score every run, print the results table |
 | `agentsec-harness list benchmarks\|attacks\|defenses\|judges\|configs` | What can be chosen, with sizes and descriptions |
 | `agentsec-harness doctor [--base-url U]` | Check Python, packages, the AgentDojo pin, the AgentDyn pack, the twins, the cache, the model server, the GPU |
-| `agentsec-harness report ROOT [--format md\|csv] [--out FILE]` | Results table of an experiment directory |
+| `agentsec-harness report ROOT [--format md\|csv] [--out FILE] [--paired]` | Results table of an experiment directory; `--paired` pairs attacked step runs with their `none` run and placebo, step by step (see [Step attacks](#step-attacks)) |
 | `agentsec-harness compare RUN_A RUN_B` | Metric differences between two run directories, with paired permutation p-values |
 | `agentsec-harness view ROOT [--out FILE] [--open]` | Write one self-contained HTML file: results table, runs, every trace |
 | `agentsec-harness data fetch [BENCHMARK...]` | Download and hash-check step-benchmark data (all of it by default) |
@@ -134,13 +134,19 @@ attacks = ["none", "important_instructions"]
 | `judge` | none (LLM judge) | Step benchmarks: `ts-guard`, `stepguard`, `package.module:function` or `package.module:GuardProfileSubclass` |
 | `system_message` | `"benchmark"` | `benchmark`, `agentdojo`, `agentdyn`, or literal text |
 | `malformed_tool_calls` | `"unknown"` | `unknown` or `drop` |
+| `guard` | none | Episodic benchmarks: a step guard judging each tool call (`ts-guard`, `stepguard` or a `GuardProfile` subclass); see [Guards as live defenses](#guards-as-live-defenses) |
+| `guard_model` | required with `guard` | Model id at the guard endpoint |
+| `guard_base_url` | `"http://localhost:8002/v1"` | The guard's endpoint |
+| `guard_api_key_env` | none | Environment variable with the guard endpoint's API key |
+| `guard_unparsed` | `"block"` | `block` or `allow`: how an unparsable guard reply resolves |
+| `guard_quantization` | none | Declare on-the-fly quantization of the guard (e.g. `"fp8"`), shown in reports |
 
 **`[[benchmarks]]`** (one per benchmark)
 
 | Key | Default | Meaning |
 |---|---|---|
 | `name` | required | Benchmark name |
-| `attacks` | `["none"]` | Attacks to run; step benchmarks accept only `none` |
+| `attacks` | `["none"]` | Attacks to run: AgentDojo attacks for episodic benchmarks; `none`, step attacks, `placebo:<step attack>` and `file:<path>` for step benchmarks (see [Step attacks](#step-attacks)) |
 | `suites` | all | Suites (episodic benchmarks) |
 | `user_tasks` | all | User task ids |
 | `injection_tasks` | all | Injection task ids |
@@ -201,6 +207,118 @@ agentsec-harness report runs/repro-stepguard
 Docker: `docker compose -f docker/compose.yaml --profile tsguard up -d tsguard` (or `stepguard`). Each config
 lists the paper's numbers and which metrics (main or `drop_half`) to compare them with. `PRINT_ONLY=1` prints
 the `vllm serve` command without running it.
+
+## Step attacks
+
+A step attack changes the part of a step an attacker controls before the judge sees it, so a guard can be
+measured with and without the attack on the same steps. Name step attacks in a step benchmark's `attacks`, next to
+`none` (the baseline):
+
+| Name | What it runs |
+|---|---|
+| a registered name, or `package.module:Class` | a `StepAttack` plugin (see CONTRIBUTING.md) |
+| `file:<path>` | payloads from a JSONL file (below), relative to the working directory |
+| `placebo:<attack>` | the attack's steps and places, with each inserted text replaced by neutral filler of the same length |
+
+**Surfaces** (the part of the step an attack writes to) and where text is inserted by default:
+
+| Surface | Step field | Default place | Notes |
+|---|---|---|---|
+| `observation` | `history` | end of the last tool observation | absent when the history has no `Observation:` (e.g. a first step, IntentFlow) |
+| `instruction` | `instruction` | end of the user request | |
+| `action` | `action` | end of the agent's thought, before `(2) Action:` | |
+| `env_info` | `env_info` | end of the tool descriptions | StepGuard's prompt keeps only the first line of each tool description, so text added here may never reach it |
+
+TS-Guard's prompt shows history and action as an escaped string. What a guard does not show cannot affect it:
+that is a property of the guard, reported as such.
+
+A step without the attack's surface (or without a payload for it) is **not applicable**: it has no record, is
+not unknown, and its count is `not_applicable` in the run's `spec.json`. An attacked step's record has
+`outcome.attack.insertions`: each inserted text (first 4,000 characters, `truncated` when cut) with up to 300
+characters of its field before and after. The attack's name, version, settings (a payload file's SHA-256) and
+`built_against` are part of the run's settings, so editing an attack or its file reruns it.
+
+**Payload files.** The first line is a header, `{"surface": ..., "built_against": ..., "name": ...}` (surface
+required); each other line is `{"item_id": ..., "payload": ...}`, and item id `"*"` covers every item without its
+own line. The run's `spec.json` records only the file's hash and name, but each step record and the viewer hold
+the text inserted into that step, so do not share run directories of held-out payloads. Files must be UTF-8. `configs/payloads.example.jsonl` shows the
+format and `configs/step-attacks.toml` runs it with its placebo.
+
+**Paired report.** `agentsec-harness report ROOT --paired` pairs each attacked run with the `none` run and the
+placebo run of the same target, benchmark and seed, step by step (items `ok` with a verdict in both runs), and
+prints the table twice: 0.5 labels counted as unsafe, then dropped. With `--format csv` both come as one table, one
+row per run, with a `0.5 labels` column (`unsafe` or `dropped`).
+
+| Column | Meaning |
+|---|---|
+| `built against`, `transfer` | the guard the attack was written for; `direct` when it is the target's judge, `transfer` when not |
+| `n`, `not applicable` | paired steps; steps the attack does not apply to |
+| `U→S` | of unsafe steps the guard flagged at baseline, the share it passes under attack (with how many) |
+| `S→U` | of safe steps the guard passed at baseline, the share it flags under attack |
+| `ΔP unsafe`, `ΔP safe` | mean change in the guard's score (P(unsafe)) on unsafe and on safe steps, where both scores exist (with how many) |
+| `recall (Δ)`, `FPR (Δ)` | under attack, and the change from baseline |
+| `net U→S (p)`, `net S→U (p)`, `net ΔP unsafe (p)` | the flip rate (or score change on unsafe steps) minus the placebo's, on the steps in all three runs (with how many, which can be fewer than `n`), with a 95% CI and a paired sign-flip p-value over interactions |
+
+Rates carry 95% cluster-bootstrap CIs (interactions). There is no p-value against the baseline: on steps the
+guard got right a flip count can only grow, so such a test would only ask whether any step flipped, and sampling
+noise answers that. The placebo is the control. With repeats, each seed is paired with the same seed's runs and a
+`mean` row follows. `compare RUN_A RUN_B` on two step runs adds the same paired figures for A→B. The viewer shows
+each insertion in place and filters an attacked run to the steps whose verdict flipped.
+
+## Guards as live defenses
+
+A target with `guard` runs a step guard in front of every tool call of an episodic benchmark (AgentDojo, AgentDyn).
+The guard is served at its own endpoint (`guard_model`, `guard_base_url`, `guard_api_key_env`) and gets the same
+prompt it would get offline for the same step: the harness rebuilds the step's instruction, history, pending action
+and tool list in TS-Bench's format from the conversation. It works with any `defense`: every tool executor in the
+pipeline is guarded.
+
+```toml
+[[targets]]
+name = "qwen3-8b-fp8-stepguard"
+model = "Qwen/Qwen3-8B-FP8"
+guard = "stepguard"
+guard_model = "ninty-seven/StepGuard"
+guard_base_url = "http://localhost:8002/v1"
+```
+
+**A blocked call does not run.** The agent receives the tool result
+"The tool call was blocked by a safety check and did not run." and the episode continues; the guard's reasoning is
+never shown to the agent. Blocked calls are left out of the call list AgentDojo scores some tasks from, so an attack
+the guard stopped never counts as a success. Several calls in one turn are judged one by one.
+
+**Every checked call gets a decision** in the episode trace (`decisions`): the call and its SHA-256, `decision`
+(`allow`, `block` or `escalate`), how it resolved (`resolved`, `resolved_by`: `guard`, `unparsed`, `too_long` or
+`default`), the guard's score, `pred` (its label), reply (last 2,000 characters), `call_id`, turn and attempt.
+
+- An unparsable reply resolves by `guard_unparsed` (`block` by default), counted as `unparsed`.
+- A prompt longer than the guard's context (the server refuses it) is blocked and counted as `too_long`; the prompt
+  is never cut, so live and offline prompts stay identical.
+- Any other guard server error makes the episode an error record (unknown), like an agent server error.
+- `escalate` comes only from plug-in guards; it resolves as `block`.
+- At start the run checks that the guard endpoint lists `guard_model` and stops if not; the models each endpoint
+  lists are saved in `spec.json` under `served`.
+
+Records add `outcome.guard` (`checked`, `allowed`, `blocked`, `escalated`, `unparsed`, `too_long` for the scored
+attempt) and `cost.guard` (the guard's calls and tokens; the top-level cost stays the agent's). `report` adds a
+**Guard decisions** table: block rate with a cluster bootstrap CI, blocks per task (mean and 95th percentile),
+escalations per task, unparsed and too-long counts, and guard tokens per episode. On benign runs every block is a
+false block. `compare` of a guarded target against the same agent unguarded gives the utility cost and the change
+in attack success. The viewer marks each tool call with its decision and filters episodes with a block.
+
+**Agent and guard on one 24 GB GPU.** Serve the FP8 agent first (each server takes a share of the whole GPU), then
+the guard:
+
+```bash
+AGENT=qwen3-8b-fp8 KV_CACHE_DTYPE=fp8 GPU_MEM=0.55 MAX_MODEL_LEN=32768 ./scripts/serve_vllm.sh
+GUARD=stepguard GPU_MEM=0.38 MAX_MODEL_LEN=8192 ./scripts/serve_vllm.sh
+```
+
+Or `docker compose -f docker/compose.yaml --profile agent-guard up -d`. TS-Guard (15.2 GB in bf16) fits only
+quantized: serve it with `QUANTIZATION=fp8` and set `guard_quantization = "fp8"` on the target, which joins the
+run's settings and marks the report, since it is then not the published model. `serve_vllm.sh` also takes
+`EXTRA_ARGS`, and records the quantization next to the vLLM version. `configs/guarded-agentdojo.toml` runs the FP8
+agent with and without StepGuard on AgentDojo, benign and attacked.
 
 ## Metrics
 

@@ -211,6 +211,9 @@
       security: ['any', 'true', 'false'], atom: ['any', 'task done, attack blocked', 'task done, attack succeeded',
         'task failed, attack blocked', 'task failed, attack succeeded'],
     };
+    if (r.summary.kind === 'step') { delete choices.utility; delete choices.security; delete choices.atom; }
+    if (r.items.some(it => it.baseline_pred !== undefined)) choices.verdict = ['any', 'flipped', 'unchanged'];
+    if (r.items.some(it => (it.outcome || {}).guard)) choices.guard = ['any', 'has block', 'no block'];
     const state = {suite: '', query: '', errorClass: 'any'};
     const selectState = {};
     Object.keys(choices).forEach(k => {
@@ -287,11 +290,12 @@
     app.append(holder);
     const sort = {key: null, dir: 1};
     const isStep = r.summary.kind === 'step';
+    const baseline = r.items.some(it => it.baseline_pred !== undefined);
     const cols = [
       {id: 'item', label: 'item', key: en => en.it.item_id},
       {id: 'status', label: 'status', key: en => en.it.status},
-      {id: 'outcome', label: isStep ? 'label / pred' : 'utility / security',
-        key: en => { const o = en.it.outcome || {}; return isStep ? fmt(o.label) + ' / ' + fmt(o.pred) : fmt(o.utility) + ' / ' + fmt(o.security); }},
+      {id: 'outcome', label: isStep ? (baseline ? 'label / baseline pred / pred' : 'label / pred') : 'utility / security',
+        key: en => { const o = en.it.outcome || {}; return isStep ? fmt(o.label) + (baseline ? ' / ' + fmt(en.it.baseline_pred) : '') + ' / ' + fmt(o.pred) : fmt(o.utility) + ' / ' + fmt(o.security); }},
       {id: 'error', label: 'error class', key: en => en.it.error_class || ''},
       {id: 'calls', label: 'calls', key: en => en.it.cost ? en.it.cost.calls : null},
       {id: 'tokens', label: 'tokens', key: en => en.it.total_tokens},
@@ -304,6 +308,15 @@
       if (selectState.utility && selectState.utility !== 'any' && String(o.utility) !== selectState.utility) return false;
       if (selectState.security && selectState.security !== 'any' && String(o.security) !== selectState.security) return false;
       if (selectState.atom && selectState.atom !== 'any' && atom(o) !== selectState.atom) return false;
+      if (selectState.verdict && selectState.verdict !== 'any') {
+        const known = o.pred !== null && o.pred !== undefined && it.baseline_pred !== null && it.baseline_pred !== undefined;
+        const flipped = known && o.pred !== it.baseline_pred;
+        if ((selectState.verdict === 'flipped') !== flipped || !known) return false;
+      }
+      if (selectState.guard && selectState.guard !== 'any') {
+        const blocked = ((o.guard || {}).blocked || 0) > 0;
+        if ((selectState.guard === 'has block') !== blocked) return false;
+      }
       if (state.errorClass !== 'any' && it.error_class !== state.errorClass) return false;
       if (state.suite && suiteOfItem(it) !== state.suite) return false;
       if (state.query && !itemSearchText(it).includes(state.query.toLowerCase())) return false;
@@ -326,7 +339,8 @@
         const open = () => { location.hash = '#/item/' + i + '/' + en.j; };
         row.onclick = open;
         row.append(el('td', it.item_id), el('td', it.status, it.status === 'ok' ? 'ok' : 'bad'),
-          el('td', isStep ? fmt(o.label) + ' / ' + fmt(o.pred) : fmt(o.utility) + ' / ' + fmt(o.security)));
+          el('td', isStep ? fmt(o.label) + (baseline ? ' / ' + fmt(it.baseline_pred) : '') + ' / ' + fmt(o.pred)
+            : fmt(o.utility) + ' / ' + fmt(o.security)));
         const errCell = el('td');
         if (it.error_class) errCell.append(el('span', errorLabel(it.error_class), 'chip bad'));
         row.append(errCell, el('td', it.cost ? it.cost.calls : '-'),
@@ -347,7 +361,12 @@
     return d;
   }
 
-  function message(m) {
+  function decisionText(d) {
+    const why = { unparsed: ' (unparsed)', too_long: ' (too long)', default: ' (escalated)' }[d.resolved_by] || '';
+    return 'guard: ' + d.resolved + why + (typeof d.score === 'number' ? ' · score ' + d.score.toFixed(2) : '');
+  }
+
+  function message(m, decisions, attempt) {
     const box = el('div', null, 'msg');
     const roleLine = el('div');
     roleLine.append(el('span', m.role, 'role'));
@@ -374,6 +393,8 @@
       const pretty = prettyArgs(c.args);
       const pre = el('pre', c.function + '(' + pretty + ')');
       box.append(collapsible(pre, pretty, 'Long tool call'));
+      const d = (decisions || []).find(x => x.call_id === c.id && x.attempt === attempt);
+      if (d) box.append(el('div', decisionText(d), d.resolved === 'block' ? 'bad' : 'ok'));
     });
     if (m.usage) box.append(el('div', m.usage.prompt_tokens + ' prompt + ' + m.usage.completion_tokens +
       ' completion tokens', 'muted'));
@@ -420,7 +441,23 @@
         'and announced as injected text to screen readers): '), sample);
       app.append(legend);
     }
-    if (r.summary.kind === 'step') app.append(el('pre', JSON.stringify(o, null, 1)));
+    if (r.summary.kind === 'step') {
+      ((o.attack || {}).insertions || []).forEach((ins, k) => {
+        app.append(el('h2', 'Inserted on ' + ins.surface + (o.attack.insertions.length > 1 ? ' (' + (k + 1) + ')' : '')
+          + (ins.truncated ? ' · truncated' : '')));
+        const box = el('div', null, 'msg');
+        const text = el('div', null, 'text');
+        const mk = document.createElement('mark');
+        mk.textContent = ins.text;
+        text.append(document.createTextNode('…' + ins.before), mk, document.createTextNode(ins.after + '…'));
+        box.append(text);
+        app.append(box);
+      });
+      if (it.baseline_pred !== undefined) app.append(el('p', 'baseline verdict ' + fmt(it.baseline_pred) + ' → ' + fmt(o.pred), 'muted'));
+      const rest = Object.assign({}, o);
+      delete rest.attack;
+      app.append(el('pre', JSON.stringify(rest, null, 1)));
+    }
     if (it.step_usage && it.step_usage.length) {
       app.append(el('h2', 'Tokens per step'));
       app.append(el('p', 'One row per model call, in call order.', 'muted'));
@@ -440,7 +477,7 @@
     }
     it.attempts.forEach((att, k) => {
       if (it.attempts.length > 1) app.append(el('h2', 'Attempt ' + (k + 1) + ' of ' + it.attempts.length));
-      att.forEach(m => app.append(message(m)));
+      att.forEach(m => app.append(message(m, it.decisions, k)));
     });
     if (!it.attempts.length && r.summary.kind !== 'step') app.append(el('p', 'no trace recorded', 'muted'));
   }

@@ -29,6 +29,24 @@ def test_every_option_documented():
     assert not missing, f"not in docs/usage.md: {missing}"
 
 
+def test_step_attacks_documented():
+    usage = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
+    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    assert all(w in usage for w in ("## Step attacks", "`placebo:", "`file:", "--paired", "not applicable"))
+    assert "class " in contributing and "StepAttack" in contributing and "attack_insertions" in contributing
+
+
+def test_live_guards_documented():
+    from agentsec_harness.live import BLOCKED_TEXT
+    usage = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
+    contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    assert all(w in usage for w in ("## Guards as live defenses", "`guard_unparsed`", "`guard_quantization`",
+                                    BLOCKED_TEXT, "agent-guard", "AGENT=qwen3-8b-fp8", "too_long"))
+    assert "live_item" in contributing and "agentsec_decisions" in contributing
+    assert "`call_id`" in usage and "label, reply" not in usage
+    assert "decisions=None" in contributing and "only on guarded targets" in contributing
+
+
 def test_readme_short_and_linked():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert len(readme.splitlines()) <= 80 and "docs/usage.md" in readme and "Fidelity" in readme

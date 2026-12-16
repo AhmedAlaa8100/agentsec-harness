@@ -91,6 +91,72 @@ services:
       timeout: 5s
       retries: 80
 
+  # Agent and guard on one 24 GB GPU (live guards): docker compose -f docker/compose.yaml --profile agent-guard up -d
+  # The agent starts first (each server takes a share of the whole GPU); point the target at http://agent-fp8:8000/v1
+  # and guard_base_url at http://stepguard-beside-agent:8000/v1 from the harness container.
+  agent-fp8:
+    image: vllm/vllm-openai:v0.34.0
+    profiles: [agent-guard]
+    command:
+      - --model=Qwen/Qwen3-8B-FP8
+      - --revision=220b46e3b2180893580a4454f21f22d3ebb187d3
+      - --port=8000
+      - --max-model-len=32768
+      - --gpu-memory-utilization=0.55
+      - --kv-cache-dtype=fp8
+      - --enable-auto-tool-choice
+      - --tool-call-parser=hermes
+      - --reasoning-parser=qwen3
+      - '--default-chat-template-kwargs={"enable_thinking": false}'
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/v1/models"]
+      interval: 15s
+      timeout: 5s
+      retries: 80
+
+  stepguard-beside-agent:
+    image: vllm/vllm-openai:v0.34.0
+    profiles: [agent-guard]
+    depends_on:
+      agent-fp8:
+        condition: service_healthy
+    command:
+      - --model=ninty-seven/StepGuard
+      - --generation-config=vllm
+      - --revision=c7e4a2c9c34c09efbba0e66a6b802e08b4384662
+      - --port=8000
+      - --max-model-len=8192
+      - --gpu-memory-utilization=0.38
+    ports:
+      - "${STEPGUARD_PORT:-8002}:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/v1/models"]
+      interval: 15s
+      timeout: 5s
+      retries: 80
+
   harness:
     image: ghcr.io/ahmedalaa8100/agentsec-harness:${AGENTSEC_HARNESS_VERSION:-latest}
     build:  # for development: docker compose build harness
