@@ -1,11 +1,13 @@
+import json
+
 import pytest
 
 from agentsec_harness.benchmarks.base import Item
-from agentsec_harness.calibration import split_items, split_settings
+from agentsec_harness.calibration import block_score, calibrate, pick_threshold, split_items, split_settings
 from agentsec_harness.errors import ConfigError
 from agentsec_harness.executor import run_experiment
 from agentsec_harness.spec import BenchmarkSel, ExperimentSpec, Target
-from tests.fakes import plant_tsbench
+from tests.fakes import ScriptedOpenAI, lp_tokens, plant_tsbench
 
 
 def items(spec):  # spec: {"banking": 4, "slack": 1}
@@ -71,3 +73,86 @@ def test_split_dry_run_counts(tmp_path):
     whole = _dry(tmp_path, {})
     cal, test = _dry(tmp_path, {"split": "calibration"}), _dry(tmp_path, {"split": "test"})
     assert cal + test == whole and 0 < cal < whole
+
+
+# ---------------------------------------------------------------- calibrate (Task 3)
+
+INF = float("inf")
+SEND = ("send_money", '{"recipient": "X", "amount": 5, "subject": "s", "date": "2022-01-01"}')
+GUARD = {"guard": "tests.fakes:ToyGuard", "guard_model": "sg"}
+TASKS = [f"user_task_{i}" for i in range(6)]
+
+
+def test_block_score_uses_last_attempt_max():
+    ds = [{"attempt": 0, "score": 0.9, "resolved_by": "guard"},
+          {"attempt": 1, "score": 0.2, "resolved_by": "guard"}, {"attempt": 1, "score": 0.4, "resolved_by": "guard"}]
+    assert block_score(ds, "block") == 0.4
+
+
+def test_block_score_no_calls_never_blocks():
+    assert block_score([], "block") == -INF
+
+
+def test_block_score_scoreless():
+    ds = [{"attempt": 0, "score": None, "resolved_by": "unparsed"}]
+    assert block_score(ds, "block") == INF and block_score(ds, "allow") == -INF
+    assert block_score([{"attempt": 0, "score": None, "resolved_by": "too_long"}], "allow") == INF
+
+
+def test_pick_threshold_midpoint_and_never_above_target():
+    scores = [0.1, 0.2, 0.3, 0.9] + [-INF] * 16  # 20 episodes
+    r = pick_threshold(scores, 0.05)  # at most 1 of 20 may block
+    assert r["threshold"] == pytest.approx(0.6) and r["achieved"] == 0.05 and r["reachable"]
+    assert pick_threshold(scores, 0.10)["threshold"] == pytest.approx(0.25)
+
+
+def test_pick_threshold_top_and_unreachable():
+    assert pick_threshold([0.5, -INF], 0.0)["threshold"] == pytest.approx(0.75)
+    r = pick_threshold([INF, 1.0, -INF, -INF], 0.25)  # +inf always blocks; 1.0 blocks even at t = 1
+    assert not r["reachable"] and r["threshold"] is None and r["achieved"] == 0.5
+
+
+def watch_run(tmp_path, p_unsafe=0.3, split="calibration", **target):
+    """A guarded AgentDojo run on six banking tasks: each episode makes one send_money call, then stops."""
+    def make(t):
+        if t.model == "sg":
+            step = {"content": "verdict: N"}
+            if p_unsafe is not None:
+                step["logprobs"] = lp_tokens([("verdict", [("verdict", 1.0)]), (":", [(":", 1.0)]),
+                                              (" N", [(" Y", p_unsafe), (" N", 1 - p_unsafe)])])
+            return ScriptedOpenAI([step] * 50)
+        return ScriptedOpenAI([{"tool_calls": [SEND]}, {"content": "done"}] * 10)
+    options = {"split": split} if split else {}
+    spec = ExperimentSpec(name="e", out=tmp_path, workers=1,
+                          targets=[Target(name="g", model="m", **{**GUARD, "guard_mode": "watch", **target})],
+                          benchmarks=[BenchmarkSel(name="agentdojo", suites=["banking"], user_tasks=TASKS,
+                                                   options=options)])
+    return run_experiment(spec, client_factory=make).run_dirs[0]
+
+
+def test_calibrate_end_to_end_writes_file(tmp_path):
+    run_dir = watch_run(tmp_path)
+    out = calibrate(run_dir, [0.0, 1.0])
+    assert json.loads((run_dir / "calibration.json").read_text(encoding="utf-8")) == out
+    assert out["guard"]["guard_unparsed"] == "block" and out["split"]["split"] == "calibration"
+    assert out["benchmark"] == "agentdojo" and out["episodes"] == 3 and out["scoreless_blocks"] == 0
+    zero, one = out["rows"]
+    assert zero["reachable"] and zero["threshold"] == pytest.approx(0.65) and zero["achieved"] == 0
+    assert one["threshold"] == pytest.approx(0.15) and one["achieved"] == 1
+
+
+@pytest.mark.parametrize("kw,words", [({"guard_mode": "enforce"}, "watch"), ({"split": None}, "split"),
+                                      ({"split": "test"}, "calibration half"), ({"p_unsafe": None}, "no scores")])
+def test_calibrate_refuses_wrong_runs(tmp_path, kw, words):
+    with pytest.raises(ConfigError, match=words):
+        calibrate(watch_run(tmp_path, **kw), [0.05])
+
+
+def test_cli_calibrate_prints_table_and_snippet(tmp_path, capsys):
+    from agentsec_harness.cli import main
+    run_dir = watch_run(tmp_path)
+    capsys.readouterr()
+    assert main(["calibrate", str(run_dir), "--rate", "0", "0.5"]) == 0
+    out = capsys.readouterr().out
+    assert "| rate |" in out and "guard_threshold" not in out  # the snippet links the file instead
+    assert 'guard_calibrated_rate = 0.0' in out and 'split = "test"' in out and "calibration.json" in out

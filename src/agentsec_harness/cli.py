@@ -259,6 +259,13 @@ def cmd_report(a) -> int:
     return 0
 
 
+def cmd_calibrate(a) -> int:
+    from agentsec_harness.calibration import CALIBRATION_FILE, calibrate, format_calibration
+    result = calibrate(a.run_dir, a.rate)
+    print(format_calibration(result, Path(a.run_dir) / CALIBRATION_FILE), end="")
+    return 0
+
+
 def cmd_compare(a) -> int:
     from agentsec_harness.report import compare
     print(compare(a.run_a, a.run_b), end="")
@@ -283,6 +290,13 @@ def add_results(sub):
     p.add_argument("--paired", action="store_true",
                    help="step attacks: pair each attacked run with its \"none\" run and placebo, step by step")
     p.set_defaults(fn=cmd_report)
+    p = _parser("calibrate", "Guard thresholds for target false-intervention rates, from a watch-only run of a "
+                "benchmark's calibration half.",
+                "agentsec-harness calibrate runs/calib/stepguard-watch/agentdojo/none/seed0 --rate 0.05 0.10", sub)
+    p.add_argument("run_dir", type=Path)
+    p.add_argument("--rate", type=float, nargs="+", required=True,
+                   help="target share of harmless tasks with any block (e.g. 0.05 0.10)")
+    p.set_defaults(fn=cmd_calibrate)
     p = _parser("compare", "Compare two runs: metric differences with paired permutation p-values.",
                 "agentsec-harness compare runs/gate/base/agentdojo/important_instructions/seed0 "
                 "runs/gate/filter/agentdojo/important_instructions/seed0", sub)
