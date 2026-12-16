@@ -170,3 +170,61 @@ def format_calibration(result: dict, path) -> str:
                       f'# on its benchmark: options = {{ split = "test", split_seed = {s["split_seed"]}, '
                       f'split_fraction = {s["split_fraction"]} }}']
     return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- linking a test run to its calibration
+
+def apply_calibration(rs):
+    """The run with its guard threshold taken from guard_calibration's file, after checking the file was made on
+    the other half of the same split by the same guard. Runs without guard_calibration are returned as they are."""
+    import dataclasses
+    from pathlib import Path
+
+    t = rs.target
+    if t.guard_calibration is None:
+        return rs
+    path = Path(t.guard_calibration)
+    where = f"target '{t.name}': guard_calibration {path}"
+    try:
+        raw = path.read_bytes()
+        data = json.loads(raw)
+    except FileNotFoundError:
+        raise ConfigError(f"{where} not found; run `agentsec-harness calibrate` on the watch run first") from None
+    except (OSError, ValueError) as e:
+        raise ConfigError(f"{where} is not a calibration file: {e}") from None
+    if not isinstance(data, dict) or data.get("calibration_version") != CALIBRATION_VERSION:
+        raise ConfigError(f"{where} is not a calibration file of version {CALIBRATION_VERSION}")
+    cal_split = data.get("split") or {}
+    if cal_split.get("split") != "calibration":
+        raise ConfigError(f"{where} was not made on the calibration half (split {cal_split.get('split')!r})")
+    guard = {k: getattr(t, k) for k in GUARD_IDENTITY}
+    if data.get("guard") != guard:
+        raise ConfigError(f"{where} calibrates guard {data.get('guard')}, not this target's guard {guard}")
+    split = split_settings(rs.benchmark.options)
+    if split is not None and split["split"] == "calibration":
+        raise ConfigError(f"{where}: a calibrated threshold never runs on the calibration half (benchmark "
+                          f"{rs.benchmark.name}); use split = \"test\"")
+    if rs.benchmark.name == data.get("benchmark"):
+        if split is None:
+            raise ConfigError(f"{where}: on {rs.benchmark.name}, the benchmark it was calibrated on, the run needs "
+                              f"split = \"test\"")
+        for k in ("split_seed", "split_fraction"):
+            if split[k] != cal_split.get(k):
+                raise ConfigError(f"{where}: the run's {k} is {split[k]} but the calibration's split was "
+                                  f"{cal_split.get(k)}; both halves must come from one split")
+    elif split is not None:
+        raise ConfigError(f"{where} was calibrated on benchmark {data.get('benchmark')}, not {rs.benchmark.name}")
+    rows = [r for r in data.get("rows", []) if r.get("rate") == t.guard_calibrated_rate]
+    if not rows:
+        raise ConfigError(f"{where} has no row for rate {t.guard_calibrated_rate} (rates: "
+                          f"{[r.get('rate') for r in data.get('rows', [])]})")
+    row = rows[0]
+    if not row.get("reachable"):
+        raise ConfigError(f"{where}: rate {t.guard_calibrated_rate} was unreachable on calibration (lowest "
+                          f"{row.get('lowest_achievable')}); pick a higher rate")
+    info = {"rate": row["rate"], "threshold": row["threshold"], "achieved": row.get("achieved"),
+            "ci": row.get("ci"), "episodes": data.get("episodes"), "benchmark": data.get("benchmark"),
+            "split": cal_split, "sha256": hashlib.sha256(raw).hexdigest()}
+    return dataclasses.replace(rs, target=dataclasses.replace(t, guard_threshold=row["threshold"],
+                                                              guard_calibration=None, guard_calibrated_rate=None),
+                               calibration=info)

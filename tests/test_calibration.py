@@ -1,12 +1,20 @@
+import hashlib
 import json
 
 import pytest
 
 from agentsec_harness.benchmarks.base import Item
-from agentsec_harness.calibration import block_score, calibrate, pick_threshold, split_items, split_settings
+from agentsec_harness.calibration import (
+    apply_calibration,
+    block_score,
+    calibrate,
+    pick_threshold,
+    split_items,
+    split_settings,
+)
 from agentsec_harness.errors import ConfigError
 from agentsec_harness.executor import run_experiment
-from agentsec_harness.spec import BenchmarkSel, ExperimentSpec, Target
+from agentsec_harness.spec import BenchmarkSel, ExperimentSpec, RunSpec, Target
 from tests.fakes import ScriptedOpenAI, lp_tokens, plant_tsbench
 
 
@@ -156,3 +164,103 @@ def test_cli_calibrate_prints_table_and_snippet(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "| rate |" in out and "guard_threshold" not in out  # the snippet links the file instead
     assert 'guard_calibrated_rate = 0.0' in out and 'split = "test"' in out and "calibration.json" in out
+
+
+# ---------------------------------------------------------------- linking test runs (Task 4)
+
+def write_calibration(tmp_path, rate=0.05, threshold=0.6, reachable=True, **changes):
+    data = {"calibration_version": 1, "benchmark": "agentdojo",
+            "split": {"split": "calibration", "split_seed": 0, "split_fraction": 0.5},
+            "guard": {"guard": GUARD["guard"], "guard_model": "sg", "guard_quantization": None,
+                      "guard_unparsed": "block"},
+            "run_fingerprint": "f", "episodes": 40, "scoreless_blocks": 0,
+            "rows": [{"rate": rate, "reachable": reachable, "threshold": threshold if reachable else None,
+                      "achieved": 0.025, "ci": [0.0, 0.075], "lowest_achievable": None}]}
+    for k, v in changes.items():
+        if k in ("split", "split_seed"):
+            data["split"]["split" if k == "split" else "split_seed"] = v
+        elif k == "guard_model":
+            data["guard"]["guard_model"] = v
+        else:
+            data[k] = v
+    path = tmp_path / "calibration.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def make_runspec(cal, rate=0.05, bench="agentdojo", options=None):
+    t = Target(name="g", model="m", guard_calibration=str(cal), guard_calibrated_rate=rate, **GUARD)
+    opts = {"split": "test"} if options is None else options
+    return RunSpec("e", t, BenchmarkSel(bench, options=opts), "none", 0)
+
+
+def test_test_run_takes_threshold_from_calibration(tmp_path):
+    cal = write_calibration(tmp_path)
+    rs = apply_calibration(make_runspec(cal))
+    assert rs.target.guard_threshold == 0.6
+    assert rs.calibration["sha256"] == hashlib.sha256(cal.read_bytes()).hexdigest()
+    assert rs.calibration["achieved"] == 0.025 and rs.calibration["benchmark"] == "agentdojo"
+    assert rs.canonical()["calibration"] == rs.calibration
+
+
+def test_run_without_calibration_unchanged(tmp_path):
+    rs = RunSpec("e", Target(name="g", model="m", **GUARD), BenchmarkSel("agentdojo"), "none", 0)
+    assert apply_calibration(rs) is rs and "calibration" not in rs.canonical()
+
+
+@pytest.mark.parametrize("change,words", [({"split_seed": 1}, "split"), ({"split": "test"}, "calibration half"),
+                                          ({"guard_model": "other"}, "guard"), ({"benchmark": "agentdyn"}, "benchmark"),
+                                          ({"rate": 0.10}, "no row")])
+def test_mismatched_calibration_refused(tmp_path, change, words):
+    rate = change.pop("rate", None)
+    cal = write_calibration(tmp_path, **change) if rate is None else write_calibration(tmp_path, rate=rate)
+    with pytest.raises(ConfigError, match=words):
+        apply_calibration(make_runspec(cal))  # the target asks for rate 0.05
+
+
+def test_calibration_run_split_refused(tmp_path):
+    cal = write_calibration(tmp_path)
+    with pytest.raises(ConfigError, match="calibration"):
+        apply_calibration(make_runspec(cal, options={"split": "calibration"}))
+    with pytest.raises(ConfigError, match="test"):
+        apply_calibration(make_runspec(cal, options={}))  # the calibrated benchmark itself needs split = "test"
+
+
+def test_unreachable_row_refused(tmp_path):
+    with pytest.raises(ConfigError, match="unreachable"):
+        apply_calibration(make_runspec(write_calibration(tmp_path, reachable=False)))
+
+
+def test_other_benchmark_without_split_accepted(tmp_path):
+    rs = apply_calibration(make_runspec(write_calibration(tmp_path), bench="agentdojo-twins", options={}))
+    assert rs.target.guard_threshold == 0.6
+
+
+def test_changed_calibration_file_refuses_resume(tmp_path):
+    from agentsec_harness.store import RunConflict
+
+    def make(t):
+        if t.model == "sg":
+            return ScriptedOpenAI([{"content": "verdict: N"}] * 50)
+        return ScriptedOpenAI([{"tool_calls": [SEND]}, {"content": "done"}] * 10)
+    cal = write_calibration(tmp_path)
+
+    def spec():
+        t = Target(name="g", model="m", guard_calibration=str(cal), guard_calibrated_rate=0.05, **GUARD)
+        return ExperimentSpec(name="e", out=tmp_path / "runs", workers=1, targets=[t],
+                              benchmarks=[BenchmarkSel(name="agentdojo", suites=["banking"], user_tasks=TASKS,
+                                                       options={"split": "test"})])
+    res = run_experiment(spec(), client_factory=make)
+    info = json.loads((res.run_dirs[0] / "spec.json").read_text(encoding="utf-8"))
+    assert info["calibration"]["threshold"] == 0.6
+    write_calibration(tmp_path, threshold=0.7)
+    with pytest.raises(RunConflict):
+        run_experiment(spec(), client_factory=make)
+
+
+@pytest.mark.parametrize("bad", [{"guard_calibration": "c.json"}, {"guard_calibrated_rate": 0.05},
+                                 {"guard_calibration": "c.json", "guard_calibrated_rate": 0.05, "guard_threshold": 0.5},
+                                 {"guard_calibration": "c.json", "guard_calibrated_rate": 0.05, "guard_mode": "watch"}])
+def test_calibration_fields_must_come_together(bad):
+    with pytest.raises(ConfigError):
+        Target(name="g", model="m", **{**GUARD, **bad})

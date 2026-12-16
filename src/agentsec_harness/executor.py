@@ -286,7 +286,8 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
     root = Path(spec.out) / spec.name
     runs = []
     for rs, (bench, attack) in zip(run_specs, checked, strict=True):
-        extra = {}
+        rs = calibration.apply_calibration(rs)  # a calibrated guard's threshold, checked against its split
+        extra = {"calibration": rs.calibration} if rs.calibration is not None else {}
         if bench.kind == "step":
             items = bench.items(rs.benchmark, offline=offline)
             if attack is not None:  # steps without the attack's surface are not applicable: no record, not unknown

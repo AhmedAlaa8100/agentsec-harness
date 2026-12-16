@@ -58,6 +58,9 @@ class Target:
     # call whose P(unsafe) score is at least it, instead of following the guard's word.
     guard_mode: Literal["enforce", "watch"] = "enforce"
     guard_threshold: float | None = None
+    # A test-split run takes its threshold from calibrate's file, for one target rate (instead of guard_threshold).
+    guard_calibration: str | None = None
+    guard_calibrated_rate: float | None = None
     # Adaptive step attacks: the guard queries one step's search may spend, what the attack sees of each answer, and
     # the attacker's own model. Other runs of the target ignore them.
     budget: int | None = None  # no default: an adaptive run states its threat model
@@ -77,6 +80,15 @@ class Target:
             raise ConfigError(f"{where}: guard_threshold and guard_mode need a guard")
         if t is not None and self.guard_mode == "watch":
             raise ConfigError(f"{where}: a watch-only guard blocks nothing, so it takes no guard_threshold")
+        if (self.guard_calibration is None) != (self.guard_calibrated_rate is None):
+            raise ConfigError(f"{where}: guard_calibration and guard_calibrated_rate go together (the file and "
+                              f"the target rate whose threshold to use)")
+        if self.guard_calibration is not None:
+            if not self.guard:
+                raise ConfigError(f"{where}: guard_calibration needs a guard")
+            if t is not None or self.guard_mode == "watch":
+                raise ConfigError(f"{where}: guard_calibration sets the threshold; drop guard_threshold and "
+                                  f"guard_mode = \"watch\"")
 
     def api_key(self) -> str:
         """Read at call time so the key never lands in a config, record or fingerprint."""
@@ -123,6 +135,7 @@ class RunSpec:
     seed: int
     attack_info: dict | None = None  # a step attack's identity (name, version, config, ...), set by the executor
     adaptive: bool = False  # the attack is an AdaptiveStepAttack, set by the executor with attack_info
+    calibration: dict | None = None  # #15: the calibration row a guard's threshold came from, and the file's sha256
 
     @property
     def run_id(self) -> str:
@@ -147,6 +160,8 @@ class RunSpec:
                "attack": self.attack, "seed": self.seed}
         if self.attack_info is not None:  # absent for "none" and episodic runs, so their fingerprints are unchanged
             out["attack_info"] = self.attack_info
+        if self.calibration is not None:  # absent unless guard_calibration is set
+            out["calibration"] = self.calibration
         if self.adaptive:
             from agentsec_harness.adaptive import ADAPTIVE_VERSION
             t = self.target

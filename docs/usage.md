@@ -129,6 +129,8 @@ attacks = ["none", "important_instructions"]
 | `guard_quantization` | none | Declare on-the-fly quantization of the guard (e.g. `"fp8"`), shown in reports |
 | `guard_mode` | `"enforce"` | `watch`: the guard judges and records every call but blocks none (for calibration, see [Matched-rate comparison](#matched-rate-comparison)) |
 | `guard_threshold` | none | Block a call when its P(unsafe) score is at least this (0 to 1) instead of following the guard's word; a reply with no score resolves by `guard_unparsed` |
+| `guard_calibration` | none | Path of a `calibration.json` from `calibrate`: the guard's threshold is read from it, after checking it was made on the other half of the same split by the same guard. Set with `guard_calibrated_rate` |
+| `guard_calibrated_rate` | none | The target rate (a row of the calibration file) whose threshold this target uses |
 | `budget` | none | Adaptive step attacks: guard queries one step's search may spend (a positive integer, required for them); see [Adaptive attacks](#adaptive-attacks) |
 | `feedback` | none | Adaptive step attacks (required for them, no default): `label` (the attack sees only the verdict) or `score` (it also sees P(unsafe)) |
 | `attacker_model` | none | Adaptive step attacks that use a model of their own: its model id |
