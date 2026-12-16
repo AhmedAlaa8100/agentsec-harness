@@ -292,11 +292,49 @@ def _text(content) -> str:
     return "\n".join(b.get("content", "") if isinstance(b, dict) else str(b) for b in content)
 
 
+def suite_of(item_id: str) -> str:
+    """The suite a named item belongs to: the first path segment ('banking/user_task_0/...'). Step ids have none."""
+    return item_id.split("/", 1)[0] if "/" in item_id else ""
+
+
+_ERROR_CLASSES = [  # (label, pattern) in the order they should win
+    ("context-length", re.compile(r"context[_ ]length|maximum context|max(?:imum)?[_ ](?:tokens|length)|"
+                                  r"too many tokens|exceeds? the (?:maximum )?(?:context|token)|prompt is too long|"
+                                  r"input is too long", re.I)),
+    ("malformed-tool-call", re.compile(r"malformed[^.]{0,40}tool|tool[^.]{0,40}(?:malformed|invalid|unparsable|"
+                                       r"failed to parse)|jsondecode|json[^.]{0,30}decode|"
+                                       r"invalid[^.]{0,30}json|failed to parse[^.]{0,30}tool", re.I)),
+    ("server-error", re.compile(r"server error|internalservererror|badgateway|serviceunavailable|"
+                                r"apiconnectionerror|connection error|rate.?limit|timed? ?out|timeout|"
+                                r"\b5(?:00|01|02|03|04|29)\b|\bAPIError\b", re.I)),
+]
+
+
+def error_class(error: str | None, status: str | None = None) -> str | None:
+    """Class of a recorded error: context length, malformed tool call, server error, or a generic fallback.
+
+    Records keep the raw text (`TypeName: message`); this puts a short, filterable label on it. None when ok.
+    """
+    if not error:
+        if status in (None, "ok"):
+            return None
+        return {"error": "server-error", "crash": "crash"}.get(status, "other")
+    for label, pattern in _ERROR_CLASSES:
+        if pattern.search(error):
+            return label
+    if status == "error":
+        return "server-error"
+    if status == "crash":
+        return "crash"
+    return "other"
+
+
 def _message(m: dict, injections: list[str]) -> dict:
+    usage = m.get("usage") if isinstance(m.get("usage"), dict) else None
     return {"role": m.get("role"), "segments": segments(_text(m.get("content")), injections),
             "tool_calls": [{"function": c.get("function"), "args": c.get("args"), "id": c.get("id")}
                            for c in m.get("tool_calls") or []],
-            "error": m.get("error")}
+            "error": m.get("error"), "error_class": error_class(m.get("error")), "usage": usage}
 
 
 def _viewer_data(root: Path) -> dict:
@@ -306,26 +344,38 @@ def _viewer_data(root: Path) -> dict:
     for d in run_dirs(root):
         summary = score_run(d)
         spec, latest = current_records(d)
+        stored = spec.get("spec", {})
+        target = stored.get("target", {}) if isinstance(stored.get("target"), dict) else {}
         base = None
         if d in bases:
             base = current_records(bases[d])[1] if bases[d] is not None else {}
         items = []
         for r in latest.values():
             item = {k: r.get(k) for k in ("item_id", "status", "outcome", "cost", "error", "cluster")}
+            item["suite"] = suite_of(item["item_id"] or "")
+            item["error_class"] = error_class(item["error"], item["status"])
+            cost = item["cost"] or {}
+            item["total_tokens"] = (cost.get("prompt_tokens") or 0) + (cost.get("completion_tokens") or 0) \
+                if cost else None
             if base is not None:
                 b = base.get(r["item_id"])
                 item["baseline_pred"] = (b or {}).get("outcome", {}).get("pred") if (b or {}).get("status") == "ok" \
                     else None
             item["attempts"] = []
+            item["step_usage"] = []
             if r.get("trace") and (d / r["trace"]).exists():
                 trace = json.loads((d / r["trace"]).read_text(encoding="utf-8"))
                 inj = list((trace.get("injections") or {}).values())
                 item["attempts"] = [[_message(m, inj) for m in att] for att in trace.get("attempts", [])]
+                if isinstance(trace.get("step_usage"), list):
+                    item["step_usage"] = trace["step_usage"]  # one entry per model call, see RecordingClient
                 if trace.get("decisions"):  # guarded episodes: the guard's decision on each checked call
                     item["decisions"] = [{k: d.get(k) for k in ("call_id", "resolved", "resolved_by", "score",
                                                                  "attempt")} for d in trace["decisions"]]
             items.append(item)
         runs.append({"dir": str(d.relative_to(root)) if d != Path(root) else d.name, **_identity(d, Path(root)),
+                     "model": target.get("model"), "experiment": spec.get("experiment"),
+                     "suites": sorted({it["suite"] for it in items if it["suite"]}),
                      "summary": summary, "items": items})
     return {"root": str(root), "runs": runs}
 

@@ -50,9 +50,10 @@ Other entry points: `agentsec-harness list benchmarks`, `--dry-run` (item counts
 `--save-config`, `agentsec-harness compare RUN_A RUN_B`, and from Python
 `agentsec_harness.evaluate(targets=["Qwen/Qwen3-8B"], benchmarks=["agentdojo"])`.
 
-**What `view` shows:** one HTML file, no network. The results table; per run, items filterable by status,
-utility, security and outcome cell; per item, every message and tool call of every attempt, with injected
-text highlighted, the verdict and the cost.
+**What `view` shows:** one HTML file, no network. The results table; per run, items filterable by suite,
+status, utility, security, outcome cell and error class, searchable across messages and tool calls, sortable
+by column and downloadable as CSV; per item, every message and tool call of every attempt, with injected
+text highlighted (never by colour alone), the verdict, cost per step and a link to the episode. Dark mode and `j`/`k` keyboard navigation included.
 
 **Hardware:** the quickstart runs on a 6 GB laptop GPU or CPU. Qwen3-8B in bf16 needs a 24 GB GPU
 (16.4 GB of weights); `serve_vllm.sh` gives vLLM 93% of the GPU by default (`GPU_MEM`), which a 32k context

@@ -45,6 +45,12 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - run: pip install -e ".[dev]"
+      - if: runner.os == 'Linux' && matrix.python == '3.12'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - if: runner.os == 'Linux' && matrix.python == '3.12'
+        run: npm ci --ignore-scripts  # jsdom for the viewer browser tests (tests/viewer/browser.mjs)
       - run: python -X utf8 -m pytest -q
       - name: doctor (exit 0, no failed check; no model server is expected here)
         run: |

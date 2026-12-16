@@ -376,6 +376,7 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                   "kind": run.bench.kind, "item_id": item.id, "cluster": item.cluster, "seed": run.spec.seed,
                   "attack": run.spec.attack, "status": "ok", "outcome": None, "trace": None, "error": None}
         usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+        steps: list[dict] = []
         guard_usage = None  # guarded episodes: the guard's calls and tokens, apart from the agent's
         attacker_usage = None  # adaptive attacks: the attacker model's calls and tokens, apart from the guard's
         try:
@@ -390,13 +391,14 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                     out = run.bench.run_item(item, agent, run.spec.attack, retries=3, **kwargs)
                 finally:
                     usage = rc.usage()
+                    steps = list(rc.steps)
                     if guard_rc is not None:
                         guard_usage = guard_rc.usage()
                 record["outcome"] = {"utility": out.utility, "security": out.security,
                                      "attempts": len(out.attempts)}
                 if guard_rc is not None:
                     record["outcome"]["guard"] = out.guard
-                record["trace"] = run.store.write_trace(item.id, out)
+                record["trace"] = run.store.write_trace(item.id, out, steps)
             elif isinstance(run.attack, adaptive.AdaptiveStepAttack):
                 t = run.spec.target
                 judge, rc = judge_for(run)

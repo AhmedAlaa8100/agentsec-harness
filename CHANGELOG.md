@@ -7,6 +7,15 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+- Viewer: text search across messages and tool calls, per-suite tabs, sortable columns, copying an episode
+  link, tokens and seconds per model call, collapsed long tool outputs with
+  pretty-printed JSON arguments, an error class per episode (context length, malformed tool call, server
+  error, crash, other), CSV download of the filtered episodes, a persisted dark mode toggle, `j`/`k`
+  keyboard navigation, and accessibility fixes (AA contrast, injection highlighting that does not rely on
+  colour alone). Browser behaviour is tested with jsdom (`tests/viewer/browser.mjs`, needs `npm ci`).
+- Traces now record per-call token usage and seconds (`step_usage`); episode traces written before this
+  show whole-episode totals only.
+
 ## [1.4.0] - 2026-12-16
 
 - Adaptive step attacks (#19): an `AdaptiveStepAttack` plug-in writes `search(item, line, attacker)` and reaches the
