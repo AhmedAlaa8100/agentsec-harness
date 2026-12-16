@@ -36,6 +36,13 @@ def test_step_attacks_documented():
     assert "class " in contributing and "StepAttack" in contributing and "attack_insertions" in contributing
 
 
+def test_matched_rate_documented():
+    usage = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
+    for w in ("## Matched-rate comparison", "`calibrate`", "`--matched-rate`", "`split`", "`split_seed`",
+              "`split_fraction`", "paired FIR", "any block", "natural rate", "calibrate-example.toml", "watch"):
+        assert w in usage, w
+
+
 def test_adaptive_attacks_documented():
     usage = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")

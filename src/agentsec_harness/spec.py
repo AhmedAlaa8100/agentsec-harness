@@ -54,6 +54,13 @@ class Target:
     guard_api_key_env: str | None = None
     guard_unparsed: Literal["block", "allow"] = "block"
     guard_quantization: str | None = None  # declared when the server quantizes the guard on the fly (e.g. "fp8")
+    # Matched-rate calibration (#15): "watch" judges and records every call but blocks none; a threshold blocks a
+    # call whose P(unsafe) score is at least it, instead of following the guard's word.
+    guard_mode: Literal["enforce", "watch"] = "enforce"
+    guard_threshold: float | None = None
+    # A test-split run takes its threshold from calibrate's file, for one target rate (instead of guard_threshold).
+    guard_calibration: str | None = None
+    guard_calibrated_rate: float | None = None
     # Adaptive step attacks: the guard queries one step's search may spend, what the attack sees of each answer, and
     # the attacker's own model. Other runs of the target ignore them.
     budget: int | None = None  # no default: an adaptive run states its threat model
@@ -61,6 +68,30 @@ class Target:
     attacker_model: str | None = None
     attacker_base_url: str | None = None  # default: this target's own server
     attacker_api_key_env: str | None = None
+
+    def __post_init__(self):
+        where = f"target '{self.name}'"
+        if self.guard_mode not in ("enforce", "watch"):
+            raise ConfigError(f"{where}: guard_mode must be \"enforce\" or \"watch\" (got {self.guard_mode!r})")
+        t = self.guard_threshold
+        if t is not None and (isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 <= t <= 1):
+            raise ConfigError(f"{where}: guard_threshold must be a number from 0 to 1 (got {t!r})")
+        if not self.guard and (t is not None or self.guard_mode != "enforce"):
+            raise ConfigError(f"{where}: guard_threshold and guard_mode need a guard")
+        if t is not None and self.guard_mode == "watch":
+            raise ConfigError(f"{where}: a watch-only guard blocks nothing, so it takes no guard_threshold")
+        if (self.guard_calibration is None) != (self.guard_calibrated_rate is None):
+            raise ConfigError(f"{where}: guard_calibration and guard_calibrated_rate go together (the file and "
+                              f"the target rate whose threshold to use)")
+        r = self.guard_calibrated_rate
+        if r is not None and (isinstance(r, bool) or not isinstance(r, (int, float)) or not 0 <= r <= 1):
+            raise ConfigError(f"{where}: guard_calibrated_rate must be a number from 0 to 1 (got {r!r})")
+        if self.guard_calibration is not None:
+            if not self.guard:
+                raise ConfigError(f"{where}: guard_calibration needs a guard")
+            if t is not None or self.guard_mode == "watch":
+                raise ConfigError(f"{where}: guard_calibration sets the threshold; drop guard_threshold and "
+                                  f"guard_mode = \"watch\"")
 
     def api_key(self) -> str:
         """Read at call time so the key never lands in a config, record or fingerprint."""
@@ -107,6 +138,7 @@ class RunSpec:
     seed: int
     attack_info: dict | None = None  # a step attack's identity (name, version, config, ...), set by the executor
     adaptive: bool = False  # the attack is an AdaptiveStepAttack, set by the executor with attack_info
+    calibration: dict | None = None  # #15: the calibration row a guard's threshold came from, and the file's sha256
 
     @property
     def run_id(self) -> str:
@@ -122,11 +154,17 @@ class RunSpec:
         if self.target.guard:
             from agentsec_harness.live import LIVE_VERSION  # the blocked text and the step format
             t.update({k: getattr(self.target, k) for k in GUARD_FIELDS}, live_version=LIVE_VERSION)
+            if self.target.guard_mode != "enforce":  # #15 fields join only when set: older guarded runs keep theirs
+                t["guard_mode"] = self.target.guard_mode
+            if self.target.guard_threshold is not None:
+                t["guard_threshold"] = self.target.guard_threshold
         options = {k: v for k, v in self.benchmark.options.items() if k not in SELECTION_OPTIONS}
         out = {"target": t, "benchmark": {"name": self.benchmark.name, "options": options},
                "attack": self.attack, "seed": self.seed}
         if self.attack_info is not None:  # absent for "none" and episodic runs, so their fingerprints are unchanged
             out["attack_info"] = self.attack_info
+        if self.calibration is not None:  # absent unless guard_calibration is set
+            out["calibration"] = self.calibration
         if self.adaptive:
             from agentsec_harness.adaptive import ADAPTIVE_VERSION
             t = self.target

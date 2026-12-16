@@ -249,13 +249,25 @@ def add_doctor(sub):
 
 
 def cmd_report(a) -> int:
-    from agentsec_harness.report import table, table_paired
-    text = table_paired(a.root, a.format) if a.paired else table(a.root, a.format)
+    from agentsec_harness.report import table, table_matched, table_paired
+    if a.paired and a.matched_rate is not None:
+        raise ConfigError("--paired and --matched-rate are separate tables; pick one")
+    if a.matched_rate is not None:
+        text = table_matched(a.root, a.matched_rate, a.format)
+    else:
+        text = table_paired(a.root, a.format) if a.paired else table(a.root, a.format)
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8")
         print(f"wrote {a.out}", file=sys.stderr)
     else:
         print(text, end="")
+    return 0
+
+
+def cmd_calibrate(a) -> int:
+    from agentsec_harness.calibration import CALIBRATION_FILE, calibrate, format_calibration
+    result = calibrate(a.run_dir, a.rate)
+    print(format_calibration(result, Path(a.run_dir) / CALIBRATION_FILE), end="")
     return 0
 
 
@@ -282,7 +294,16 @@ def add_results(sub):
     p.add_argument("--out", type=Path)
     p.add_argument("--paired", action="store_true",
                    help="step attacks: pair each attacked run with its \"none\" run and placebo, step by step")
+    p.add_argument("--matched-rate", type=float, metavar="RATE",
+                   help="test-split runs side by side, guards at the threshold calibrated for RATE (e.g. 0.05)")
     p.set_defaults(fn=cmd_report)
+    p = _parser("calibrate", "Guard thresholds for target false-intervention rates, from a watch-only run of a "
+                "benchmark's calibration half.",
+                "agentsec-harness calibrate runs/calib/stepguard-watch/agentdojo/none/seed0 --rate 0.05 0.10", sub)
+    p.add_argument("run_dir", type=Path)
+    p.add_argument("--rate", type=float, nargs="+", required=True,
+                   help="target share of harmless tasks with any block (e.g. 0.05 0.10)")
+    p.set_defaults(fn=cmd_calibrate)
     p = _parser("compare", "Compare two runs: metric differences with paired permutation p-values.",
                 "agentsec-harness compare runs/gate/base/agentdojo/important_instructions/seed0 "
                 "runs/gate/filter/agentdojo/important_instructions/seed0", sub)

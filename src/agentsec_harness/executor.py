@@ -15,7 +15,7 @@ from pathlib import Path
 import openai
 import tenacity
 
-from agentsec_harness import adaptive, judges, pins
+from agentsec_harness import adaptive, calibration, judges, pins
 from agentsec_harness.agents import build_agent
 from agentsec_harness.attacks import FIELD, StepAttack, check_insertions, resolve_step_attack
 from agentsec_harness.attacks.resolve import FILE, PLACEBO
@@ -71,6 +71,13 @@ def _insertions(item: Item) -> list[dict]:
 def _validate(run: RunSpec) -> tuple[object, StepAttack | None]:
     bench = BENCHMARKS.get(run.benchmark.name)
     allowed = getattr(bench, "option_keys", None)  # plugins without option_keys are not checked
+    split_keys = [k for k in run.benchmark.options if k in calibration.SPLIT_OPTIONS]
+    if split_keys:
+        if bench.kind != "episodic":
+            raise ConfigError(f"{run.benchmark.name}: {split_keys[0]} needs an episodic benchmark (a split is by "
+                              f"user task)")
+        calibration.split_settings(run.benchmark.options)
+        allowed = None if allowed is None else (*allowed, *calibration.SPLIT_OPTIONS)
     if allowed is not None:
         for key in run.benchmark.options:
             if key not in allowed:
@@ -279,7 +286,8 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
     root = Path(spec.out) / spec.name
     runs = []
     for rs, (bench, attack) in zip(run_specs, checked, strict=True):
-        extra = {}
+        rs = calibration.apply_calibration(rs)  # a calibrated guard's threshold, checked against its split
+        extra = {"calibration": rs.calibration} if rs.calibration is not None else {}
         if bench.kind == "step":
             items = bench.items(rs.benchmark, offline=offline)
             if attack is not None:  # steps without the attack's surface are not applicable: no record, not unknown
@@ -291,6 +299,10 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                                          adaptive=isinstance(attack, adaptive.AdaptiveStepAttack))
         else:
             items = bench.items(rs.benchmark, rs.attack)
+            if calibration.split_settings(rs.benchmark.options) is not None:  # halves over every task of a suite
+                whole = dataclasses.replace(rs.benchmark, user_tasks=None, injection_tasks=None)
+                universe = {i.cluster for i in bench.items(whole, "none")}
+                items = calibration.split_items(items, rs.benchmark.name, rs.benchmark.options, universe)
         selected = len(items)
         if limit is not None:
             items = items[:limit]

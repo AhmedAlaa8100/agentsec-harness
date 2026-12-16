@@ -8,7 +8,7 @@ from tests.fakes import plant_tsbench
 
 CONFIGS = Path(__file__).resolve().parent.parent / "configs"
 NAMES = ("quickstart", "gate", "agentdyn", "guards", "defenses-example", "repro-tsguard", "repro-stepguard",
-         "step-attacks", "guarded-agentdojo")
+         "step-attacks", "guarded-agentdojo", "calibrate-example", "matched-rate-example")
 
 
 def test_bundled_configs_load():
@@ -85,3 +85,15 @@ def test_guarded_agentdojo_config():
         "stepguard", "ninty-seven/StepGuard", "http://localhost:8002/v1")
     assert [b.attacks for b in spec.benchmarks] == [["none", "important_instructions"]]
     assert len(expand(spec)) == 2 * 2
+
+
+def test_matched_rate_configs():
+    cal = load_experiment(CONFIGS / "calibrate-example.toml")
+    (t,) = cal.targets
+    assert t.guard_mode == "watch" and cal.benchmarks[0].attacks == ["none"]
+    assert cal.benchmarks[0].options["split"] == "calibration"
+    test = load_experiment(CONFIGS / "matched-rate-example.toml")
+    rates = sorted(t.guard_calibrated_rate for t in test.targets if t.guard_calibrated_rate is not None)
+    assert rates == [0.05, 0.10]
+    splits = {b.name: b.options.get("split") for b in test.benchmarks}
+    assert splits == {"agentdojo": "test", "agentdojo-twins": None}
