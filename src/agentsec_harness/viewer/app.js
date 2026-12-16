@@ -138,6 +138,8 @@
         box.append(text);
         app.append(box);
       });
+      if (o.adaptive) app.append(el('p', 'adaptive search: ' + (o.adaptive.flipped ? 'reached its goal at query ' + o.adaptive.flip_index
+        : 'did not reach its goal') + ' · ' + o.adaptive.queries + ' of ' + o.adaptive.budget + ' queries · feedback ' + o.adaptive.feedback, 'muted'));
       if (it.baseline_pred !== undefined) app.append(el('p', 'baseline verdict ' + fmt(it.baseline_pred) + ' → ' + fmt(o.pred), 'muted'));
       const rest = Object.assign({}, o);
       delete rest.attack;

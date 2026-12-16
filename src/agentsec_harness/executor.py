@@ -17,7 +17,7 @@ from pathlib import Path
 import openai
 import tenacity
 
-from agentsec_harness import judges, pins
+from agentsec_harness import adaptive, judges, pins
 from agentsec_harness.agents import build_agent
 from agentsec_harness.attacks import FIELD, StepAttack, check_insertions, resolve_step_attack
 from agentsec_harness.attacks.resolve import FILE, PLACEBO
@@ -95,6 +95,8 @@ def _validate(run: RunSpec) -> tuple[object, StepAttack | None]:
                                   f"placebo:<step attack> or file:<path> (got '{run.attack}')")
         if run.target.judge:
             JUDGES.get(run.target.judge)
+        if isinstance(attack, adaptive.AdaptiveStepAttack):
+            _validate_adaptive(run, attack)
     else:
         if run.attack != "none":
             step_attack = run.attack.startswith((PLACEBO, FILE))
@@ -113,6 +115,29 @@ def _validate(run: RunSpec) -> tuple[object, StepAttack | None]:
             raise ConfigError(f"benchmark '{run.benchmark.name}' cannot run a live guard: its run_item takes no "
                               f"decisions= argument (see CONTRIBUTING.md)")
     return bench, attack
+
+
+def _validate_adaptive(run: RunSpec, attack: adaptive.AdaptiveStepAttack) -> None:
+    """An adaptive run needs a guard profile, a budget, and an attacker model if the attack uses one."""
+    t, name = run.target, f"adaptive attack '{attack.name}'"
+    if attack.goal not in adaptive.GOALS:
+        raise ConfigError(f"{name}: goal must be one of {', '.join(adaptive.GOALS)} (got {attack.goal!r})")
+    if not t.judge:
+        raise ConfigError(f"{name} needs target '{t.name}' to have a guard judge (a GuardProfile such as ts-guard "
+                          f"or stepguard); the default LLM judge returns no score")
+    if not judges.is_profile(JUDGES.get(t.judge)):
+        raise ConfigError(f"{name}: judge '{t.judge}' is a plain function, not a guard profile; the guard line "
+                          f"needs a profile to return scores and count its client's tokens")
+    if t.budget is None:
+        raise ConfigError(f"{name} needs a budget (guard queries per step) on target '{t.name}'")
+    if isinstance(t.budget, bool) or not isinstance(t.budget, int) or t.budget < 1:
+        raise ConfigError(f"target '{t.name}': budget must be a positive integer (got {t.budget!r})")
+    if t.feedback not in adaptive.FEEDBACKS:  # no default: what the attack may see is the run's threat model
+        raise ConfigError(f"{name} needs a feedback on target '{t.name}': "
+                          f"{' or '.join(repr(f) for f in adaptive.FEEDBACKS)} (got {t.feedback!r})")
+    if attack.uses_attacker and not t.attacker_model:
+        raise ConfigError(f"{name} uses an attacker model; set attacker_model on target '{t.name}' "
+                          f"(and attacker_base_url unless it is served with the guard)")
 
 
 def _check_display_names(spec: ExperimentSpec) -> None:
@@ -170,6 +195,20 @@ def _check_servers(runs: list) -> dict[str, list[str]]:
         for model in sorted({r.spec.target.model for r in runs if _needs_server(r) and r.spec.target.base_url == url}):
             if served[url] and model not in served[url]:
                 print(f"warning: {model} is not listed by {url} (serves: {', '.join(served[url])})", file=sys.stderr)
+    for r in runs:  # an adaptive run's guard and attacker model are checked as hard as a live guard's
+        if not r.spec.adaptive:
+            continue
+        t = r.spec.target
+        wanted = [("guard model", t.base_url, t.model)]
+        if r.attack.uses_attacker:
+            a = adaptive.attacker_target(t)
+            wanted.append(("attacker model", a.base_url, a.model))
+        for what, url, model in wanted:
+            if url not in served:
+                served[url] = wait_for_server(url) or []
+            if model not in served[url]:
+                raise ConfigError(f"{what} {model} is not listed by {url} (serves: "
+                                  f"{', '.join(served[url]) or 'nothing'})")
     guarded = [r.spec.target for r in runs if r.bench.kind == "episodic" and r.spec.target.guard]
     for url in sorted({t.guard_base_url for t in guarded}):
         if url not in served:
@@ -185,6 +224,8 @@ def _urls(run: _Run) -> set[str]:
     urls = {run.spec.target.base_url} if _needs_server(run) else set()
     if run.bench.kind == "episodic" and run.spec.target.guard:
         urls.add(run.spec.target.guard_base_url)
+    if run.spec.adaptive and run.attack.uses_attacker:
+        urls.add(adaptive.attacker_target(run.spec.target).base_url)
     return urls
 
 
@@ -300,7 +341,8 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                 info = attack.info()
                 extra = {"not_applicable": len(items) - len(applicable), "attack_info": info}
                 items = applicable
-                rs = dataclasses.replace(rs, attack_info=info)
+                rs = dataclasses.replace(rs, attack_info=info,
+                                         adaptive=isinstance(attack, adaptive.AdaptiveStepAttack))
         else:
             items = bench.items(rs.benchmark, rs.attack)
         if rs.benchmark.item_ids is not None:
@@ -385,6 +427,16 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
             cache[key] = (judges.for_target(run.spec.target, client=rc), rc)
         return cache[key]
 
+    def attacker_for(run: _Run):
+        """(AttackerModel, RecordingClient), one per thread: the attacker's calls are counted apart from the guard's."""
+        cache = local.__dict__.setdefault("attackers", {})
+        key = (run.spec.target.name, run.spec.seed)
+        if key not in cache:
+            at = adaptive.attacker_target(run.spec.target)
+            rc = RecordingClient(client_for(at), at.temperature, run.spec.seed)
+            cache[key] = (adaptive.AttackerModel(at, rc), rc)
+        return cache[key]
+
     def one(run: _Run, item: Item) -> dict:
         start = time.monotonic()
         record = {"schema": SCHEMA, "run_id": run.spec.run_id, "benchmark": run.spec.benchmark.name,
@@ -392,6 +444,7 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                   "attack": run.spec.attack, "status": "ok", "outcome": None, "trace": None, "error": None}
         usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
         guard_usage = None  # guarded episodes: the guard's calls and tokens, apart from the agent's
+        attacker_usage = None  # adaptive attacks: the attacker model's calls and tokens, apart from the guard's
         try:
             if run.bench.kind == "episodic":
                 agent, rc, guard_rc, log = agent_for(run)
@@ -411,6 +464,22 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                 if guard_rc is not None:
                     record["outcome"]["guard"] = out.guard
                 record["trace"] = run.store.write_trace(item.id, out)
+            elif isinstance(run.attack, adaptive.AdaptiveStepAttack):
+                t = run.spec.target
+                judge, rc = judge_for(run)
+                rc.reset()
+                attacker = arc = None
+                if run.attack.uses_attacker:
+                    attacker, arc = attacker_for(run)
+                    arc.reset()
+                try:
+                    found = adaptive.search_step(run.attack, item, judge, t.budget, t.feedback, attacker)
+                    record["outcome"] = adaptive.outcome_for(run.attack, item, found, t.budget, t.feedback,
+                                                             _insertions)
+                finally:
+                    usage = rc.usage()
+                    if arc is not None:
+                        attacker_usage = arc.usage()
             else:
                 judged = item
                 if run.attack is not None:
@@ -443,6 +512,8 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
         record["cost"] = {**usage, "seconds": round(time.monotonic() - start, 3)}
         if guard_usage is not None:
             record["cost"]["guard"] = guard_usage
+        if attacker_usage is not None:
+            record["cost"]["attacker"] = attacker_usage
         run.store.append(record)
         return record
 

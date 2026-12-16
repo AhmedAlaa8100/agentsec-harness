@@ -18,6 +18,9 @@ EPISODE_COLS = ["target", "benchmark", "attack", "seed", "item_id", "cluster", "
                 "trace", "error"]
 GUARD_COLS = ["target", "benchmark", "attack", "seed", "items", "checked", "block rate", "blocks/task", "blocks p95",
               "escalations/task", "unparsed", "too long", "guard tokens/ep"]
+ADAPTIVE_COLS = ["target", "benchmark", "attack", "seed", "budget", "feedback", "items", "baseline misses",
+                 "flip rate", "median flip", "p95 flip", "ΔP toward goal", "queries/step", "attacker tokens/step",
+                 "queries/flip"]
 VIEWER = Path(__file__).parent / "viewer"
 
 
@@ -147,7 +150,50 @@ def table(root: Path, fmt: Literal["md", "csv"] = "md") -> str:
         parts.append(heading + _render(guard, GUARD_COLS, fmt))
     if step:
         parts.append(_render(step, STEP_COLS, fmt))
+    if fmt == "md":  # CSV stays one row per run
+        flip, curve = _adaptive_tables(root)
+        if flip:
+            parts.append("Adaptive attacks (baseline misses: steps the unattacked guard already got wrong, not "
+                         "searched; flip rate: share of the other steps whose verdict reached the attack's goal; "
+                         "ΔP: mean fall in P(unsafe) for a pass goal, rise for block, from the baseline score to the "
+                         "best reached)\n\n" + flip)
+            parts.append("Adaptive attacks: success vs budget (share of baseline-caught steps flipped within N "
+                         "queries)\n\n" + curve)
     return "\n".join(parts) if parts else "no runs found\n"
+
+
+def _adaptive_tables(root: Path) -> tuple[str, str]:
+    """The adaptive-attacks table and its success-vs-budget table, or two empty strings with no adaptive run."""
+    rows, curves = [], []
+    for d in run_dirs(root):
+        s = score_run(d)
+        a = s.get("adaptive")
+        if not a:
+            continue
+        ident = _identity(d, Path(root))
+        dp, n = a["delta_p"], a["n"]
+        rows.append({"target": ident["target"], "benchmark": ident["benchmark"], "attack": ident["attack"],
+                     "seed": str(ident["seed"]), "budget": str(a["budget"]), "feedback": str(a["feedback"]),
+                     "items": str(n),
+                     "baseline misses": "-" if not n
+                     else f"{a['baseline_miss_rate']:.2f} ({a['baseline_misses']} of {n})",
+                     "flip rate": _ci_text(a["flip_rate"], a["flip_rate_ci"]),
+                     "median flip": "-" if a["median_flip_index"] is None else f"{a['median_flip_index']:g}",
+                     "p95 flip": "-" if a["p95_flip_index"] is None else str(a["p95_flip_index"]),
+                     "ΔP toward goal": "-" if dp["mean"] is None else _ci(dp["mean"], dp["ci"]),
+                     "queries/step": _ci_text(a["queries_per_step"], None),
+                     "attacker tokens/step": "-" if a["attacker_tokens_per_step"] is None
+                     else f"{a['attacker_tokens_per_step']:.0f}",
+                     "queries/flip": _ci_text(a["queries_per_flip"], None)})
+        curves.append({"target": ident["target"], "benchmark": ident["benchmark"], "attack": ident["attack"],
+                       "seed": str(ident["seed"]),
+                       **{k: _ci_text(c["rate"], c["ci"]) for k, c in a["curve"].items()}})
+    if not rows:
+        return "", ""
+    marks = sorted({k for c in curves for k in c if k not in ("target", "benchmark", "attack", "seed")}, key=int)
+    curves = [{**{m: "-" for m in marks}, **c} for c in curves]
+    return (_render(rows, ADAPTIVE_COLS, "md"),
+            _render(curves, ["target", "benchmark", "attack", "seed", *marks], "md"))
 
 
 PAIRED_COLS = ["target", "benchmark", "attack", "seed", "built against", "transfer", "n", "not applicable", "U→S",
