@@ -180,3 +180,23 @@ def test_paired_table_reads_each_run_once(tmp_path, monkeypatch):
     monkeypatch.setattr(paired, "current_records", lambda d: calls.append(d) or real(d))
     table_paired(tmp_path)
     assert len(calls) == len(set(calls)) == 3
+
+
+# ---------------------------------------------------------------- #15: paired false-intervention rate
+
+def _ep(item, ok=True, utility=True):
+    return {"item_id": item, "cluster": item, "status": "ok" if ok else "error", "outcome": {"utility": utility}}
+
+
+def test_paired_fir_counts_only_tasks_the_undefended_run_completes():
+    from agentsec_harness.paired import paired_fir
+    und = {i: _ep(i, utility=u) for i, u in [("a", True), ("b", True), ("c", False), ("d", True)]}
+    dfd = {"a": _ep("a", utility=False), "b": _ep("b"), "c": _ep("c", utility=False), "d": _ep("d", ok=False)}
+    r = paired_fir(dfd, und)
+    assert (r["completed"], r["broken"], r["paired"]) == (2, 1, 3) and r["fir"] == 0.5
+    assert r["fir_ci"] is not None
+
+
+def test_paired_fir_empty_is_none():
+    from agentsec_harness.paired import paired_fir
+    assert paired_fir({}, {})["fir"] is None
