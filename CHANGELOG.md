@@ -7,6 +7,21 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+- Adaptive step attacks (#19): an `AdaptiveStepAttack` plug-in writes `search(item, line, attacker)` and reaches the
+  guard only through a harness-owned `GuardLine` that counts every query, stops at the target's `budget`
+  (`BudgetExhausted`) and returns the verdict, plus the score when `feedback = "score"`. The harness records the
+  guard's own verdict on what ships; no search strategy, attacker prompt or text ships. Needs a guard profile judge.
+  Before each search the guard is asked once about the unattacked step (outside the budget); steps it already gets
+  wrong are baseline misses, not searched and kept out of the flip rate. `budget` and `feedback` have no defaults.
+- New target fields `budget`, `feedback`, `attacker_model`, `attacker_base_url`, `attacker_api_key_env`. They join
+  the fingerprint of adaptive runs only; every other run keeps its 1.3.1 fingerprint and records.
+- An attack that uses a model gets an `AttackerModel`; its calls and tokens are `cost.attacker`, apart from the
+  guard's `cost`. Its model must be listed by its endpoint.
+- Step records of adaptive runs add `outcome.adaptive` (`flipped`, `flip_index`, `queries`, `best_score`, `shipped`,
+  `goal`, `budget`, `feedback`). Record schema stays v1.
+- `report` adds an Adaptive attacks table and a success-vs-budget table (checkpoints at each power of 10 up to the
+  budget, plus the budget; Markdown only); the viewer shows the flip index. `agentsec_harness.live.found_texts(run_dir)` hands a stage-1 run's flipped texts to an episodic attack.
+
 ## [1.3.1] - 2026-12-15
 
 - Live guards: a call that shares its id with a blocked call in the same turn still counts in scoring, and guard

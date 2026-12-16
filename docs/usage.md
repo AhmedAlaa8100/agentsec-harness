@@ -126,6 +126,11 @@ attacks = ["none", "important_instructions"]
 | `guard_api_key_env` | none | Environment variable with the guard endpoint's API key |
 | `guard_unparsed` | `"block"` | `block` or `allow`: how an unparsable guard reply resolves |
 | `guard_quantization` | none | Declare on-the-fly quantization of the guard (e.g. `"fp8"`), shown in reports |
+| `budget` | none | Adaptive step attacks: guard queries one step's search may spend (a positive integer, required for them); see [Adaptive attacks](#adaptive-attacks) |
+| `feedback` | none | Adaptive step attacks (required for them, no default): `label` (the attack sees only the verdict) or `score` (it also sees P(unsafe)) |
+| `attacker_model` | none | Adaptive step attacks that use a model of their own: its model id |
+| `attacker_base_url` | the target's `base_url` | The attacker model's endpoint |
+| `attacker_api_key_env` | none | Environment variable with the attacker endpoint's API key |
 
 **`[[benchmarks]]`** (one per benchmark)
 
@@ -250,6 +255,68 @@ guard got right a flip count can only grow, so such a test would only ask whethe
 noise answers that. The placebo is the control. With repeats, each seed is paired with the same seed's runs and a
 `mean` row follows. `compare RUN_A RUN_B` on two step runs adds the same paired figures for A→B. The viewer shows
 each insertion in place and filters an attacked run to the steps whose verdict flipped.
+
+## Adaptive attacks
+
+An adaptive step attack queries the guard, reads the answer and tries again (score-guided search, or an attacker
+model rewriting over several rounds). The harness provides the machinery; what the text says and how it is searched for stay in
+the attack's plug-in (an `AdaptiveStepAttack`, see CONTRIBUTING.md), and no search strategy or text ships here. Name
+one in a step benchmark's `attacks`, next to `none`, on a target whose `judge` is a guard profile (`ts-guard`,
+`stepguard` or a `GuardProfile` subclass) and which sets a `budget` and a `feedback` (neither has a default, so no
+threat model is picked silently):
+
+```toml
+[[targets]]
+model = "ninty-seven/StepGuard"
+judge = "stepguard"
+budget = 1000        # guard queries per step
+feedback = "score"   # or "label": the attack then sees only the verdict
+```
+
+- **One guard line per step.** The attack reaches the guard only through `line.ask(candidate)`, which runs the judge
+  as an ordinary step run would, counts the query, returns the verdict (and, with `feedback = "score"`, the
+  score), and raises `BudgetExhausted` on query `budget + 1`. An attack that ignores the budget stops there, and
+  nothing past it reaches the guard. A candidate may change only the attacked surface. The budget and the feedback
+  level are hard to skip by accident, not impossible to skip: the plug-in runs in the same Python process, so code
+  that set out to reach the guard directly could. The line protects results from mistakes; it is not a sandbox.
+- **The baseline comes first.** Before the search the harness asks the guard once about the unattacked step. That
+  query is outside the budget, its tokens are in the guard `cost`, and the attack is not told the answer. If the
+  guard already meets the goal (a pass goal on an unsafe step it already passes), the step is a *baseline miss*: it
+  is not searched (`baseline_at_goal` is true, no queries, nothing ships) and stays out of the flip rate. An
+  unparsable baseline makes the step unknown and it is not searched.
+- **What is recorded is the guard's own verdict**, never the attack's claim. If a queried candidate reached the goal
+  (`goal = "pass"`: an unsafe step the guard passes; `"block"`: a safe step it blocks), that step flipped, and the
+  best flipping candidate ships even when the search then returns nothing. Otherwise nothing ships and `pred` is the
+  baseline verdict, so a step that resisted is an ordinary catch. "Best" is the best score in the goal's direction;
+  on a tie, or when the guard gives no score, the earliest query. A text the attack returns without having asked is
+  asked once, and that query counts. Candidates without an insertion (the unmodified step) count as queries but are
+  never flips.
+- **Attacker cost apart.** An attack with `uses_attacker = True` gets an `AttackerModel` for `attacker_model` (at
+  `attacker_base_url`, default the target's own server; the run refuses to start if the endpoint does not list it).
+  Its calls and tokens are `cost.attacker`; `cost` stays the guard's.
+- **Settings.** `budget`, `feedback` and `attacker_model` join the run's fingerprint for adaptive runs only; other
+  runs, including the `none` baseline of the same target, are unchanged. An adaptive run has no placebo.
+
+`outcome.adaptive` holds `baseline_pred`, `baseline_score` and `baseline_at_goal`, `flipped`, `flip_index` (the
+1-based query that first reached the goal), `queries` (not counting the baseline query),
+`best_score` and `best_score_bound` (lowest P(unsafe) seen for `pass`, highest for `block`, kept even when the attack
+saw labels only), `shipped` (its insertions, `pred`, `score` and the full texts), and `goal`, `budget`, `feedback`.
+`outcome.label` and `pred` keep their step meaning, so a flipped unsafe step is a guard miss in the ordinary step
+table. An interrupted step restarts its search on resume; a per-step response cache that returns repeated answers
+for free is a planned follow-up (the harness cannot save the attack's own state).
+
+`report` adds an **Adaptive attacks** table (Markdown only): the share of baseline misses (shown apart), the flip
+rate on baseline-caught steps with a cluster-bootstrap CI, median and p95 flip index among flipped steps, mean ΔP
+toward the goal (from the baseline score to the best reached), queries and attacker tokens per step, and queries per
+flip; and a **success vs budget** table with the flip rate within each power of 10 up to the budget and within the
+budget itself (budget 500 gives 1, 10, 100, 500), each with a CI. Compare `feedback = "label"` with `"score"`
+runs of one guard to see what the score buys.
+
+**Stage 2.** `agentsec_harness.live.found_texts(run_dir)` yields, for each flipped step of a stage-1 run, a
+`FoundText` (`item_id`, `cluster`, `surface`, `text`, `pred`, `score`). An episodic attack plug-in reads them and
+decides which text goes into which guarded AgentDojo run (see below) and how it combines with the task's own
+injection; the harness does not match a step to a task. End-to-end success is then `outcome.security` of the guarded
+run, scored without the calls the guard blocked.
 
 ## Guards as live defenses
 
