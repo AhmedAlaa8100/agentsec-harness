@@ -70,6 +70,6 @@ def build_agent(target: Target, seed: int, *, benchmark_system_message: str, cli
     if guard is not None:
         from agentsec_harness.live import DecisionLog, guard_pipeline
         if guard_pipeline(pipeline, guard, decisions if decisions is not None else DecisionLog(),
-                          target.guard_unparsed) == 0:
+                          target.guard_unparsed, target.guard_threshold, target.guard_mode == "watch") == 0:
             raise ConfigError(f"defense '{target.defense}' has no tool executor to guard")
     return pipeline, rc

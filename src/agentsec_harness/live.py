@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 import openai
@@ -188,12 +188,27 @@ class GuardedToolsExecutor(BasePipelineElement):
     """Judges each tool call with a guard before AgentDojo's executor runs it; a blocked call does not run and the
     agent gets BLOCKED_TEXT as its result. The guard's reasoning is never shown to the agent."""
 
-    def __init__(self, inner: ToolsExecutor, guard, log: DecisionLog, unparsed: str = "block"):
+    def __init__(self, inner: ToolsExecutor, guard, log: DecisionLog, unparsed: str = "block",
+                 threshold: float | None = None, watch: bool = False):
         # Only an explicit "allow" lets an unparsable verdict through; anything else (a typo included) blocks.
         self.inner, self.guard, self.log = inner, guard, log
         self.unparsed = "allow" if unparsed == "allow" else "block"
+        self.threshold, self.watch = threshold, watch
 
     def _decide(self, messages, runtime, call: FunctionCall, turn_text: str, turn: int) -> Decision:
+        """The guard's decision, then the threshold (#15) and watch mode applied to it."""
+        d = self._judge(messages, runtime, call, turn_text, turn)
+        if self.threshold is not None and d.resolved_by in ("guard", "default"):
+            if d.score is None:  # no score to compare: as an unparsed reply
+                d = replace(d, decision=self.unparsed, resolved=self.unparsed, resolved_by="unparsed")
+            else:
+                word = "block" if d.score >= self.threshold else "allow"
+                d = replace(d, decision=word, resolved=word, resolved_by="guard")
+        if self.watch:  # record what enforcement would do; let every call run
+            d = replace(d, resolved="allow")
+        return d
+
+    def _judge(self, messages, runtime, call: FunctionCall, turn_text: str, turn: int) -> Decision:
         builder = getattr(type(self.guard), "live_item", None) or live_item
         item = builder(messages, runtime, call, turn_text)
         base = {"call": {"function": call.function, "args": dict(call.args)}, "call_id": call.id,
@@ -246,7 +261,8 @@ class GuardedToolsExecutor(BasePipelineElement):
         return query, runtime, env, [*messages, *results], extra_args
 
 
-def guard_pipeline(pipeline, guard, log: DecisionLog, unparsed: str = "block") -> int:
+def guard_pipeline(pipeline, guard, log: DecisionLog, unparsed: str = "block", threshold: float | None = None,
+                   watch: bool = False) -> int:
     """Wrap every ToolsExecutor inside the pipeline (searched through `elements`) with a GuardedToolsExecutor."""
     count = 0
     elements = getattr(pipeline, "elements", None)
@@ -255,9 +271,9 @@ def guard_pipeline(pipeline, guard, log: DecisionLog, unparsed: str = "block") -
     new = []
     for e in elements:
         if isinstance(e, ToolsExecutor):
-            e, count = GuardedToolsExecutor(e, guard, log, unparsed), count + 1
+            e, count = GuardedToolsExecutor(e, guard, log, unparsed, threshold, watch), count + 1
         else:
-            count += guard_pipeline(e, guard, log, unparsed)
+            count += guard_pipeline(e, guard, log, unparsed, threshold, watch)
         new.append(e)
     pipeline.elements = type(elements)(new) if isinstance(elements, (list, tuple)) else new
     return count

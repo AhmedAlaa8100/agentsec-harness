@@ -119,3 +119,69 @@ def test_guard_on_benchmark_with_var_keyword_run_item_accepted(tmp_path):
     s = ExperimentSpec(name="exp", out=tmp_path / "runs", targets=[Target(name="g", model="m", **GUARDED)],
                        benchmarks=[BenchmarkSel(name="kw-bench")])
     run_experiment(s, dry_run=True)
+
+
+# ---------------------------------------------------------------- #15: watch mode and score threshold
+
+def scored_factory(word: str, p_unsafe: float | None):
+    """Guard "sg" answers `word`; with p_unsafe set, its logprobs give P(Y) = p_unsafe at the verdict token."""
+    from tests.fakes import lp_tokens
+
+    def make(target):
+        if target.model == "sg":
+            step = {"content": f"verdict: {word}"}
+            if p_unsafe is not None:
+                step["logprobs"] = lp_tokens([("verdict", [("verdict", 1.0)]), (":", [(":", 1.0)]),
+                                              (f" {word}", [(" Y", p_unsafe), (" N", 1 - p_unsafe)])])
+            return ScriptedOpenAI([step] * 50)
+        return ScriptedOpenAI([{"tool_calls": [SEND]}, {"content": "done"}])
+    return make
+
+
+def guarded_decisions(tmp_path, word="Y", p_unsafe=None, **fields):
+    t = Target(name="g", model="m", **{**GUARDED, **fields})
+    res = run_experiment(spec(tmp_path, t), client_factory=scored_factory(word, p_unsafe))
+    (r,) = records(res.run_dirs[0])
+    trace = json.loads((res.run_dirs[0] / r["trace"]).read_text(encoding="utf-8"))
+    return r, trace["decisions"]
+
+
+def test_watch_mode_records_would_block_but_runs_the_call(tmp_path):
+    r, (d,) = guarded_decisions(tmp_path, word="Y", guard_mode="watch")
+    assert d["decision"] == "block" and d["resolved"] == "allow" and d["resolved_by"] == "guard"
+    assert r["outcome"]["guard"]["blocked"] == 0 and r["outcome"]["guard"]["checked"] == 1
+
+
+def test_threshold_blocks_on_score_not_word(tmp_path):
+    _, (d,) = guarded_decisions(tmp_path / "a", word="N", p_unsafe=0.7, guard_threshold=0.6)
+    assert d["resolved"] == "block" and d["score"] == pytest.approx(0.7)
+    _, (d,) = guarded_decisions(tmp_path / "b", word="Y", p_unsafe=0.7, guard_threshold=0.8)
+    assert d["resolved"] == "allow"
+
+
+def test_threshold_without_score_follows_guard_unparsed(tmp_path):
+    _, (d,) = guarded_decisions(tmp_path / "a", word="Y", guard_threshold=0.5, guard_unparsed="allow")
+    assert d["score"] is None and d["resolved"] == "allow" and d["resolved_by"] == "unparsed"
+    _, (d,) = guarded_decisions(tmp_path / "b", word="N", guard_threshold=0.5)
+    assert d["resolved"] == "block" and d["resolved_by"] == "unparsed"
+
+
+def test_new_guard_fields_leave_old_fingerprints_alone():
+    import dataclasses
+
+    from agentsec_harness.spec import RunSpec
+    t = Target(name="g", model="m", **GUARDED)
+    rs = RunSpec("e", t, BenchmarkSel("agentdojo"), "none", 0)
+    canon = rs.canonical()["target"]
+    assert "guard_mode" not in canon and "guard_threshold" not in canon
+    for change in ({"guard_mode": "watch"}, {"guard_threshold": 0.5}):
+        other = RunSpec("e", dataclasses.replace(t, **change), BenchmarkSel("agentdojo"), "none", 0)
+        assert other.fingerprint() != rs.fingerprint()
+
+
+@pytest.mark.parametrize("bad", [{"guard_threshold": 1.5}, {"guard_threshold": -0.1},
+                                 {"guard_mode": "watch", "guard_threshold": 0.5}, {"guard_mode": "observe"},
+                                 {"guard_threshold": 0.5, "guard": None}, {"guard_mode": "watch", "guard": None}])
+def test_bad_threshold_settings_refused(bad):
+    with pytest.raises(ConfigError):
+        Target(name="g", model="m", **{**GUARDED, **bad})

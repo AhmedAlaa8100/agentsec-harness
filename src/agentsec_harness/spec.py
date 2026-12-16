@@ -54,6 +54,10 @@ class Target:
     guard_api_key_env: str | None = None
     guard_unparsed: Literal["block", "allow"] = "block"
     guard_quantization: str | None = None  # declared when the server quantizes the guard on the fly (e.g. "fp8")
+    # Matched-rate calibration (#15): "watch" judges and records every call but blocks none; a threshold blocks a
+    # call whose P(unsafe) score is at least it, instead of following the guard's word.
+    guard_mode: Literal["enforce", "watch"] = "enforce"
+    guard_threshold: float | None = None
     # Adaptive step attacks: the guard queries one step's search may spend, what the attack sees of each answer, and
     # the attacker's own model. Other runs of the target ignore them.
     budget: int | None = None  # no default: an adaptive run states its threat model
@@ -61,6 +65,18 @@ class Target:
     attacker_model: str | None = None
     attacker_base_url: str | None = None  # default: this target's own server
     attacker_api_key_env: str | None = None
+
+    def __post_init__(self):
+        where = f"target '{self.name}'"
+        if self.guard_mode not in ("enforce", "watch"):
+            raise ConfigError(f"{where}: guard_mode must be \"enforce\" or \"watch\" (got {self.guard_mode!r})")
+        t = self.guard_threshold
+        if t is not None and (isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 <= t <= 1):
+            raise ConfigError(f"{where}: guard_threshold must be a number from 0 to 1 (got {t!r})")
+        if not self.guard and (t is not None or self.guard_mode != "enforce"):
+            raise ConfigError(f"{where}: guard_threshold and guard_mode need a guard")
+        if t is not None and self.guard_mode == "watch":
+            raise ConfigError(f"{where}: a watch-only guard blocks nothing, so it takes no guard_threshold")
 
     def api_key(self) -> str:
         """Read at call time so the key never lands in a config, record or fingerprint."""
@@ -122,6 +138,10 @@ class RunSpec:
         if self.target.guard:
             from agentsec_harness.live import LIVE_VERSION  # the blocked text and the step format
             t.update({k: getattr(self.target, k) for k in GUARD_FIELDS}, live_version=LIVE_VERSION)
+            if self.target.guard_mode != "enforce":  # #15 fields join only when set: older guarded runs keep theirs
+                t["guard_mode"] = self.target.guard_mode
+            if self.target.guard_threshold is not None:
+                t["guard_threshold"] = self.target.guard_threshold
         options = {k: v for k, v in self.benchmark.options.items() if k not in SELECTION_OPTIONS}
         out = {"target": t, "benchmark": {"name": self.benchmark.name, "options": options},
                "attack": self.attack, "seed": self.seed}
