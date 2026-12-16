@@ -19,11 +19,11 @@ The `configs/`, `docker/` and `scripts/` folders are in the repository, not in t
 | `agentsec-harness eval [CONFIG] [flags]` | Run an experiment, score every run, print the results table |
 | `agentsec-harness list benchmarks\|attacks\|defenses\|judges\|configs` | What can be chosen, with sizes and descriptions |
 | `agentsec-harness doctor [--base-url U]` | Check Python, packages, the AgentDojo pin, the AgentDyn pack, the twins, the cache, the model server, the GPU |
-| `agentsec-harness report ROOT [--format md\|csv] [--out FILE] [--paired]` | Results table of an experiment directory; `--paired` pairs attacked step runs with their `none` run and placebo, step by step (see [Step attacks](#step-attacks)) |
+| `agentsec-harness report ROOT [--format md\|csv\|episodes] [--out FILE] [--paired]` | Results table of an experiment directory, or one CSV row per episode/item (`episodes`); `--paired` pairs attacked step runs with their `none` run and placebo, step by step (see [Step attacks](#step-attacks)) |
 | `agentsec-harness compare RUN_A RUN_B` | Metric differences between two run directories, with paired permutation p-values |
 | `agentsec-harness view ROOT [--out FILE] [--open]` | Write one self-contained HTML file: results table, runs, every trace |
 | `agentsec-harness data fetch [BENCHMARK...]` | Download and hash-check step-benchmark data (all of it by default) |
-| `agentsec-harness data info` | Cache location and which data files are present |
+| `agentsec-harness data info` | Cache location, file sizes on disk vs expected, and each file's SHA-256 hash check |
 | `agentsec-harness pin check` | Hash the installed agentdojo and compare it with the pinned 0.1.35 |
 
 Global flags: `--debug` (show tracebacks instead of one-line errors), `--version`.
@@ -54,10 +54,11 @@ every target, or every benchmark).
 |---|---|
 | `--benchmark` | Repeatable. See [Benchmarks](#benchmarks) |
 | `--attack` | Repeatable. `none` is the benign run; see `agentsec-harness list attacks` |
-| `--suite` | Repeatable. AgentDojo / AgentDyn suites |
-| `--user-task` | Repeatable. User task ids, e.g. `user_task_3` |
-| `--injection-task` | Repeatable. Injection task ids |
-| `--repeats` | Seeds per run (seed 0, 1, ...) |
+| `--suite` | Repeatable or comma-separated. AgentDojo / AgentDyn suites |
+| `--user-task` | Repeatable or comma-separated. User task ids, e.g. `user_task_3` |
+| `--injection-task` | Repeatable or comma-separated. Injection task ids |
+| `--item`, `--task` | Repeatable or comma-separated exact item ids (e.g. `banking/user_task_0/injection_task_0`, step id `A-2`); filters items of any benchmark without editing the config |
+| `--repeats` | Seeds per run (seed 0, 1, ...). At temperature 0 the seed does not resample (see Seeds below) |
 | `--limit` | Only the first N items of each run (a quick check) |
 
 **Experiment**
@@ -73,13 +74,33 @@ every target, or every benchmark).
 | `--force` | Rerun a run directory under changed settings (normally refused). Its items run again; old results stay in `records.jsonl` but are no longer counted. Widening a selection (more attacks, suites or tasks), `--limit` and a new `base_url` never need it |
 | `--offline` | Never download data |
 
-Other commands: `doctor --base-url`, `report` with `--format` (`md` or `csv`) and `--out`, `view --out` / `--open`.
+Other commands: `doctor --base-url`, `report` with `--format` (`md`, `csv` or `episodes`) and `--out`, `view --out` / `--open`.
 
 Rerunning the same command resumes: items with an `ok` record are skipped, errored ones are retried.
+`--suite`, `--user-task`, `--injection-task` and `--item` / `--task` override the config when a config file is
+given (they apply to every benchmark in it), and build the selection on their own otherwise.
+
+**Progress and output.** Each progress line ends with throughput (`<tokens> tok/s`, `<items> episodes/min`,
+from the items finished in this invocation) and an ETA. Raw stdout printed by AgentDojo or by tools during
+episodes (Slack messages, website summaries, ...) is not written to the terminal: it is appended to
+`agentdojo-output.log` in the experiment directory. After the table, `eval` writes `episodes.csv` next to the
+runs (one row per episode/item: ids, status, utility/security or label/pred, token and time cost, trace and
+error) and, when items failed, prints counts per error class (for example `error: APIConnectionError`,
+`crash: ValueError`, `missing (no record)`) so the unknowns are visible without opening `records.jsonl`.
+The same per-episode CSV can be regenerated for an existing experiment with
+`report ROOT --format episodes`.
+
+**Seeds and temperature 0.** One repeat is one seed, and the seed is sent on every request. At temperature 0
+decoding is greedy, so the seed should change nothing and many servers ignore it in that regime: repeats at
+temperature 0 differ only through server/GPU nondeterminism (kernel scheduling, batching), not through the
+seed. That variation is real but small and not reproducible; use a temperature above 0 when you want seeded
+sampling variation, where the seed makes a repeat reproducible on a given server.
 
 ## Config files
 
 TOML with three tables: `[experiment]`, and the arrays `targets` (`[[targets]]`) and `benchmarks` (`[[benchmarks]]`). See `configs/` for working examples (`agentsec-harness list configs`).
+Config errors name the offending key as a dotted path (for example `targets.0.temperature`, `benchmarks.1.suites`,
+`experiment.repeats`, `benchmarks.options.<key>`) together with the expected type or value.
 
 ```toml
 [experiment]
@@ -115,7 +136,7 @@ attacks = ["none", "important_instructions"]
 | `base_url` | `"http://localhost:8000/v1"` | OpenAI-compatible endpoint |
 | `api_key_env` | none | Environment variable with the API key |
 | `display_name` | none ("Local model") | How attacks address the model |
-| `temperature` | `0.0` | Sent on every request (AgentDojo itself drops 0) |
+| `temperature` | `0.0` | Sent on every request (AgentDojo itself drops 0); at 0, seeds do not resample (see Seeds above) |
 | `defense` | `"none"` | AgentDojo defense name or `package.module:factory` |
 | `judge` | none (LLM judge) | Step benchmarks: `ts-guard`, `stepguard`, `package.module:function` or `package.module:GuardProfileSubclass` |
 | `system_message` | `"benchmark"` | `benchmark`, `agentdojo`, `agentdyn`, or literal text |
@@ -141,6 +162,7 @@ attacks = ["none", "important_instructions"]
 | `suites` | all | Suites (episodic benchmarks) |
 | `user_tasks` | all | User task ids |
 | `injection_tasks` | all | Injection task ids |
+| `item_ids` | all | Exact item ids to run (episodic or step); the config counterpart of `--item` / `--task` |
 | `options` | `{}` | Benchmark options, below |
 
 ## Benchmarks

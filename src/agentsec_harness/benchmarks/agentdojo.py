@@ -18,12 +18,12 @@ from agentsec_harness.spec import BenchmarkSel
 SUBSETS = Path(__file__).resolve().parent.parent / "data" / "subsets"
 
 
-def _pick(available: list[str], wanted: list[str] | None, what: str) -> list[str]:
+def _pick(available: list[str], wanted: list[str] | None, what: str, key: str) -> list[str]:
     if wanted is None:
         return available
     missing = [w for w in wanted if w not in available]
     if missing:
-        raise ConfigError(f"unknown {what} {missing}; available: {', '.join(available)}")
+        raise ConfigError(f"benchmarks.{key}: unknown {what} {missing}; available: {', '.join(available)}")
     return [a for a in available if a in wanted]
 
 
@@ -40,14 +40,15 @@ class AgentDojoBenchmark:
     def items(self, sel: BenchmarkSel, attack: str) -> list[Item]:
         suites = self.suites()
         attack_cls = None if attack == "none" else ATTACKS.get(attack)
-        names = _pick(list(suites), sel.suites, "suite(s)")
+        names = _pick(list(suites), sel.suites, "suite(s)", "suites")
         known_users = {u for n in names for u in suites[n].user_tasks}
         known_injs = {i for n in names for i in suites[n].injection_tasks}
         for wanted, known, what in ((sel.user_tasks, known_users, "user task(s)"),
                                     (sel.injection_tasks, known_injs, "injection task(s)")):
             missing = sorted(set(wanted or ()) - known)
             if missing:
-                raise ConfigError(f"unknown {what} {missing} in suites {names}")
+                key = "user_tasks" if what.startswith("user") else "injection_tasks"
+                raise ConfigError(f"benchmarks.{key}: unknown {what} {missing} in suites {names}")
         out = []
         for sname in names:
             suite = suites[sname]
@@ -97,7 +98,8 @@ class OverlapView(AgentDojoBenchmark):
     def items(self, sel: BenchmarkSel, attack: str) -> list[Item]:
         group = sel.options.get("group", "inside")
         if group not in self.GROUPS:
-            raise ConfigError(f"agentdojo:authorised-overlap option group='{group}'; choose from {self.GROUPS}")
+            raise ConfigError(f"benchmarks.options.group: agentdojo:authorised-overlap got group='{group}'; "
+                              f"choose from {self.GROUPS}")
         if attack == "none":
             clusters = {pid.rsplit("/", 1)[0] for pid in self.groups[group]}
             return [i for i in super().items(sel, attack) if i.cluster in clusters]

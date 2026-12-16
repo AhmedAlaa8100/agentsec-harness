@@ -7,6 +7,16 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+- Selection without editing the config: `--suite`, `--user-task` and `--injection-task` accept comma-separated
+  lists, and new `--item` / `--task` flags (config key `item_ids`) run exact item ids of any benchmark.
+- Per-episode results: `eval` writes `episodes.csv` in the experiment directory, `report --format episodes`
+  regenerates it, and the Python API returns its path.
+- Progress lines show throughput (tokens/s and episodes/min); AgentDojo and tool stdout during `eval` goes to
+  `agentdojo-output.log` in the experiment directory instead of the terminal.
+- At the end of `eval`, failed items are summarised by error class. Config errors name the dotted key path
+  of the offending key. `data info` shows sizes on disk vs expected and whether each file passes its hash check.
+- Docs: what seeds mean at temperature 0 (greedy decoding; variation only from server/GPU nondeterminism).
+
 ## [1.4.0] - 2026-12-16
 
 - Adaptive step attacks (#19): an `AdaptiveStepAttack` plug-in writes `search(item, line, attacker)` and reaches the

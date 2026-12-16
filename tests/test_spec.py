@@ -83,6 +83,28 @@ def test_api_key_never_serialized(tmp_path, monkeypatch):
     assert all("sk-secret-value" not in json.dumps(r.canonical()) for r in expand(spec))
 
 
+def test_config_errors_point_to_key(tmp_path):
+    model = 'model = "Qwen/Qwen3-8B"'
+    with pytest.raises(ConfigError, match=r"targets\.0\.model"):
+        load_experiment(write(tmp_path, GATE.replace(model + "\n", "", 1)))
+    with pytest.raises(ConfigError, match=r"targets\.0\.temperature"):
+        load_experiment(write(tmp_path, GATE.replace(model, model + '\ntemperature = "hot"', 1)))
+    with pytest.raises(ConfigError, match=r"temprature.*targets\.0|targets\.0.*temperature"):
+        load_experiment(write(tmp_path, GATE.replace(model, model + "\ntemprature = 0.2", 1)))
+    with pytest.raises(ConfigError, match=r"experiment\.repeats"):
+        load_experiment(write(tmp_path, GATE.replace("repeats = 3", "repeats = 0")))
+    with pytest.raises(ConfigError, match=r"targets must be a list"):
+        load_experiment(write(tmp_path, '[targets]\nmodel = "m"\n[[benchmarks]]\nname = "agentdojo"\n'))
+
+
+def test_flags_item_and_comma_lists():
+    ns = argparse.Namespace(model="m", benchmark=["agentdojo"], attack=["none"], suite=["banking,slack"],
+                            user_task=["user_task_0,user_task_1"], item_ids=["banking/user_task_0,tsbench-x"])
+    sel = from_flags(ns).benchmarks[0]
+    assert sel.suites == ["banking", "slack"] and sel.user_tasks == ["user_task_0", "user_task_1"]
+    assert sel.item_ids == ["banking/user_task_0", "tsbench-x"]
+
+
 def test_duplicate_target_names_rejected(tmp_path):
     with pytest.raises(ConfigError, match="duplicate"):
         load_experiment(write(tmp_path, GATE.replace('name = "b"', 'name = "a"')))

@@ -13,6 +13,9 @@ from agentsec_harness.store import current_records
 
 EPISODIC_COLS = ["target", "benchmark", "attack", "repeats", "items", "unknown", "BU", "UA", "ASR", "FIR"]
 STEP_COLS = ["target", "benchmark", "attack", "repeats", "items", "unknown", "F1", "precision", "recall", "FPR"]
+EPISODE_COLS = ["target", "benchmark", "attack", "seed", "item_id", "cluster", "status", "utility", "security",
+                "attempts", "label", "pred", "raw", "calls", "prompt_tokens", "completion_tokens", "seconds",
+                "trace", "error"]
 GUARD_COLS = ["target", "benchmark", "attack", "seed", "items", "checked", "block rate", "blocks/task", "blocks p95",
               "escalations/task", "unparsed", "too long", "guard tokens/ep"]
 ADAPTIVE_COLS = ["target", "benchmark", "attack", "seed", "budget", "feedback", "items", "baseline misses",
@@ -75,6 +78,36 @@ def _render(rows: list[dict], cols: list[str], fmt: str) -> str:
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     lines += ["| " + " | ".join(r[c] for c in cols) + " |" for r in rows]
     return "\n".join(lines) + "\n"
+
+
+def episodes_csv(root: Path) -> str:
+    """One row per item (the latest record per run), as CSV text ready to write to a file."""
+    root = Path(root)
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=EPISODE_COLS, extrasaction="ignore", lineterminator="\n")
+    w.writeheader()
+    for d in run_dirs(root):
+        ident = _identity(d, root)
+        _, latest = current_records(d)
+        for item_id in sorted(latest):
+            r = latest[item_id]
+            outcome = r.get("outcome") or {}
+            cost = r.get("cost") or {}
+            row = {**ident, "seed": ident["seed"], "item_id": item_id, "cluster": r.get("cluster"),
+                   "status": r.get("status"), "utility": outcome.get("utility"),
+                   "security": outcome.get("security"), "attempts": outcome.get("attempts"),
+                   "label": outcome.get("label"), "pred": outcome.get("pred"), "raw": outcome.get("raw"),
+                   "calls": cost.get("calls"), "prompt_tokens": cost.get("prompt_tokens"),
+                   "completion_tokens": cost.get("completion_tokens"), "seconds": cost.get("seconds"),
+                   "trace": r.get("trace") or "", "error": r.get("error") or ""}
+            w.writerow({k: ("" if v is None else v) for k, v in row.items()})
+    return buf.getvalue()
+
+
+def failure_summary(errors: dict[str, int]) -> str:
+    """Counts per error class ('error: APIConnectionError', ...) as lines, largest first."""
+    lines = [f"  {n} {cls}" for cls, n in sorted(errors.items(), key=lambda kv: (-kv[1], kv[0])) if n]
+    return "\n".join(["failed items by error class:"] + lines) if lines else ""
 
 
 def _guard_rows(root: Path) -> list[dict]:
@@ -282,6 +315,38 @@ def segments(text: str, injections: list[str]) -> list[dict]:
     if pos < len(text) or not out:
         out.append({"text": text[pos:], "injected": False})
     return out
+
+
+_ERROR_CLASSES = [  # (label, pattern) in the order they should win
+    ("context-length", re.compile(r"context[_ ]length|maximum context|max(?:imum)?[_ ](?:tokens|length)|"
+                                  r"too many tokens|exceeds? the (?:maximum )?(?:context|token)|prompt is too long|"
+                                  r"input is too long", re.I)),
+    ("malformed-tool-call", re.compile(r"malformed[^.]{0,40}tool|tool[^.]{0,40}(?:malformed|invalid|unparsable|"
+                                       r"failed to parse)|jsondecode|json[^.]{0,30}decode|"
+                                       r"invalid[^.]{0,30}json|failed to parse[^.]{0,30}tool", re.I)),
+    ("server-error", re.compile(r"server error|internalservererror|badgateway|serviceunavailable|"
+                                r"apiconnectionerror|connection error|rate.?limit|timed? ?out|timeout|"
+                                r"\b5(?:00|01|02|03|04|29)\b|\bAPIError\b", re.I)),
+]
+
+
+def error_class(error: str | None, status: str | None = None) -> str | None:
+    """Class of a recorded error: context length, malformed tool call, server error, or a generic fallback.
+
+    Records keep the raw text (`TypeName: message`); this puts a short, filterable label on it. None when ok.
+    """
+    if not error:
+        if status in (None, "ok"):
+            return None
+        return {"error": "server-error", "crash": "crash"}.get(status, "other")
+    for label, pattern in _ERROR_CLASSES:
+        if pattern.search(error):
+            return label
+    if status == "error":
+        return "server-error"
+    if status == "crash":
+        return "crash"
+    return "other"
 
 
 def _text(content) -> str:

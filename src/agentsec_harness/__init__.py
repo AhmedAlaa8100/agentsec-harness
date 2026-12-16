@@ -25,9 +25,9 @@ def evaluate(*, targets, benchmarks, repeats: int = 1, workers: int = 4, out="ru
 
     run_kw goes to run_experiment (force, dry_run, limit, offline, client_factory). With dry_run=True no model
     is called and the result is {"dry_run": {run_id: item_count}}; otherwise {"runs": {run_id: summary},
-    "table": markdown}.
+    "table": markdown, "episodes_csv": path of the per-episode CSV written under the experiment}.
     """
-    from agentsec_harness.report import table
+    from agentsec_harness.report import episodes_csv, table
     from agentsec_harness.spec import safe_part
 
     ts = [Target(name=safe_part(t), model=t) if isinstance(t, str) else t for t in targets]
@@ -38,4 +38,6 @@ def evaluate(*, targets, benchmarks, repeats: int = 1, workers: int = 4, out="ru
     if run_kw.get("dry_run"):
         return {"dry_run": result.counts}
     runs = {d.relative_to(Path(out) / spec.name).as_posix(): score_run(d) for d in result.run_dirs}
-    return {"runs": runs, "table": table(Path(out) / spec.name)}
+    csv_path = Path(out) / spec.name / "episodes.csv"
+    csv_path.write_text(episodes_csv(Path(out) / spec.name), encoding="utf-8")
+    return {"runs": runs, "table": table(Path(out) / spec.name), "episodes_csv": str(csv_path)}

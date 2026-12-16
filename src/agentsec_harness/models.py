@@ -19,6 +19,11 @@ class RecordingClient:
     server default is used. Setting it here makes every request carry the configured value.
     With drop_malformed, tool calls whose arguments are not valid JSON are removed before AgentDojo parses
     them (AgentDyn's behaviour); otherwise the parse error ends the episode as unknown.
+
+    Seeds: the seed is sent on every request, and one repeat is one seed. At temperature 0 decoding is
+    greedy, so a seed should not resample anything and many servers ignore it there; any variation
+    between repeats at temperature 0 comes only from server/GPU nondeterminism (kernel and batching
+    effects), not from the seed. At temperature above 0 the seed is what makes a repeat reproducible.
     """
 
     def __init__(self, client, temperature: float, seed: int, drop_malformed: bool = False):
