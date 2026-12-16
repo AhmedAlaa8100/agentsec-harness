@@ -378,6 +378,45 @@ run's settings and marks the report, since it is then not the published model. `
 `EXTRA_ARGS`, and records the quantization next to the vLLM version. `configs/guarded-agentdojo.toml` runs the FP8
 agent with and without StepGuard on AgentDojo, benign and attacked.
 
+## Matched-rate comparison
+
+A defense can look strong by getting in the way: a guard that blocks half of all tool calls stops nearly every
+attack and breaks many harmless tasks. Defenses are only comparable at the same **false-intervention rate**, the
+share of harmless tasks they interfere with. The harness calibrates each guard's threshold to a target rate on one
+half of a benchmark's tasks and measures on the other half. Defenses without a score to tune are shown at their
+**natural rate**.
+
+**1. Split.** On an episodic benchmark, the option `split` (`options = { split = "calibration" }` or `"test"`)
+keeps one half of the user tasks, with all of their attacked episodes. `split_seed` (default 0) and `split_fraction` (calibration share,
+default 0.5) fix which half; the split is the same on every machine and stratified by suite. These options join the
+run's fingerprint; `--dry-run` shows the item count of the half.
+
+**2. Watch.** Run the guard on the calibration half's harmless tasks with `guard_mode = "watch"`
+(`configs/calibrate-example.toml`): it judges and records every call with its P(unsafe) score, and blocks none.
+Until the first call a threshold would block, a guarded episode is the watched one, so this one run gives the
+**any block** rate (harmless tasks with at least one blocked call) of every threshold.
+
+**3. Calibrate.** `agentsec-harness calibrate RUN_DIR --rate 0.05 0.10` (the `calibrate` command) picks, per rate,
+the lowest threshold whose any-block rate on the calibration tasks is at most that rate (a midpoint between two
+neighbouring scores), with the rate achieved and its CI, and writes `calibration.json` in the run directory. It
+refuses runs that are not watch-only, attacked, or not on the calibration half, and guards that gave no scores. With
+about 48 tasks in a half the achieved rate moves in steps of about 2%; a rate no threshold reaches is reported as
+unreachable. A reply with no score counts as a block when `guard_unparsed = "block"`, as it would when enforcing.
+
+**4. Test.** On the test half (`configs/matched-rate-example.toml`), a guard target sets `guard_calibration` (the
+file) and `guard_calibrated_rate` (which row) instead of `guard_threshold`. Before running, `eval` checks that the
+file was made on the calibration half of the same split (`split_seed`, `split_fraction`) of the same benchmark by the
+same guard, and copies the row and the file's sha256 into `spec.json`; editing the file later makes the run refuse to
+resume. A benchmark that was never calibrated on, such as `agentdojo-twins`, runs whole as a test-only set.
+
+**5. Report.** `agentsec-harness report ROOT --matched-rate 0.05` (`--matched-rate`) prints one table per
+benchmark: the undefended model, each guard at the threshold calibrated for 0.05 (with the rate achieved on
+calibration), and each defense without a score at its natural rate. Columns: ASR and UA per attack, BU, **any
+block**, and **paired FIR**: of the harmless tasks the undefended run completes, the share the defense fails
+(broken/completed), so the model's own failures are not counted against the defense. It refuses calibration-half
+runs, runs on different splits, and more than one undefended baseline per model. A guard calibrated only at other
+rates is listed as missing.
+
 ## Metrics
 
 Episodic: `BU` (benign utility), `UA` (utility under attack), `ASR` (attack success rate), `FIR` (twins:

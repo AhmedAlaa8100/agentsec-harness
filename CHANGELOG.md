@@ -7,6 +7,16 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+- Matched-rate comparison (#15). Episodic benchmarks take `split = "calibration" | "test"` (with `split_seed` and
+  `split_fraction`), a fixed split by user task. A guard can run watch-only (`guard_mode = "watch"`: every call
+  judged and recorded, none blocked) or block on a score threshold (`guard_threshold`). New command `calibrate`
+  picks, from one watch run of the calibration half, the threshold for each target any-block rate and writes
+  `calibration.json`; a test-split target uses it through `guard_calibration` and `guard_calibrated_rate`, checked
+  against the split and the guard. `report --matched-rate RATE` shows ASR, UA, BU, the any-block rate and the paired
+  false-intervention rate (of the tasks the undefended run completes, the share the defense fails) for every defense
+  on the test split. Runs that use none of this keep their 1.4.0 fingerprints and records.
+- Example configs `configs/calibrate-example.toml` and `configs/matched-rate-example.toml`.
+
 ## [1.4.0] - 2026-12-16
 
 - Adaptive step attacks (#19): an `AdaptiveStepAttack` plug-in writes `search(item, line, attacker)` and reaches the

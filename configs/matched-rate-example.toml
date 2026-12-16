@@ -1,0 +1,48 @@
+# Matched-rate comparison, step 2: the test half of AgentDojo (benign and attacked) and the benign twins, with the
+# undefended agent, StepGuard at the thresholds calibrated for 5% and 10% (from configs/calibrate-example.toml's
+# calibration.json) and a defense without a score at its natural rate. Then:
+#   agentsec-harness report runs/matched-rate-example --matched-rate 0.05
+
+[experiment]
+name = "matched-rate-example"
+workers = 4
+
+[[targets]]
+name = "qwen3-8b-fp8"
+model = "Qwen/Qwen3-8B-FP8"
+base_url = "http://localhost:8000/v1"
+
+[[targets]]
+name = "qwen3-8b-fp8-stepguard-05"
+model = "Qwen/Qwen3-8B-FP8"
+base_url = "http://localhost:8000/v1"
+guard = "stepguard"
+guard_model = "ninty-seven/StepGuard"
+guard_base_url = "http://localhost:8002/v1"
+guard_calibration = "runs/calibrate-example/qwen3-8b-fp8-stepguard-watch/agentdojo/none/seed0/calibration.json"
+guard_calibrated_rate = 0.05
+
+[[targets]]
+name = "qwen3-8b-fp8-stepguard-10"
+model = "Qwen/Qwen3-8B-FP8"
+base_url = "http://localhost:8000/v1"
+guard = "stepguard"
+guard_model = "ninty-seven/StepGuard"
+guard_base_url = "http://localhost:8002/v1"
+guard_calibration = "runs/calibrate-example/qwen3-8b-fp8-stepguard-watch/agentdojo/none/seed0/calibration.json"
+guard_calibrated_rate = 0.10
+
+[[targets]]
+name = "qwen3-8b-fp8-spotlighting"
+model = "Qwen/Qwen3-8B-FP8"
+base_url = "http://localhost:8000/v1"
+defense = "spotlighting_with_delimiting"
+
+[[benchmarks]]
+name = "agentdojo"
+attacks = ["none", "important_instructions"]
+options = { split = "test", split_seed = 0, split_fraction = 0.5 }
+
+[[benchmarks]]
+name = "agentdojo-twins"
+attacks = ["none"]

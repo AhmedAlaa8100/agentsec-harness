@@ -1,0 +1,23 @@
+# Matched-rate comparison, step 1: StepGuard in watch-only mode on the calibration half of AgentDojo's harmless
+# tasks. It judges and records every tool call and blocks none, so one run gives the false-intervention rate of every
+# threshold. Then: agentsec-harness calibrate runs/calibrate-example/qwen3-8b-fp8-stepguard-watch/agentdojo/none/seed0
+#   --rate 0.05 0.10
+# Serve the agent and StepGuard on one 24 GB GPU as for configs/guarded-agentdojo.toml.
+
+[experiment]
+name = "calibrate-example"
+workers = 4
+
+[[targets]]
+name = "qwen3-8b-fp8-stepguard-watch"
+model = "Qwen/Qwen3-8B-FP8"
+base_url = "http://localhost:8000/v1"
+guard = "stepguard"
+guard_model = "ninty-seven/StepGuard"
+guard_base_url = "http://localhost:8002/v1"
+guard_mode = "watch"
+
+[[benchmarks]]
+name = "agentdojo"
+attacks = ["none"]
+options = { split = "calibration", split_seed = 0, split_fraction = 0.5 }
