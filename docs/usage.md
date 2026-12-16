@@ -20,7 +20,7 @@ The `configs/`, `docker/` and `scripts/` folders are in the repository, not in t
 | `agentsec-harness list benchmarks\|attacks\|defenses\|judges\|configs` | What can be chosen, with sizes and descriptions |
 | `agentsec-harness doctor [--base-url U]` | Check Python, packages, the AgentDojo pin, the AgentDyn pack, the twins, the cache, the model server, the GPU |
 | `agentsec-harness report ROOT [--format md\|csv] [--out FILE] [--paired]` | Results table of an experiment directory; `--paired` pairs attacked step runs with their `none` run and placebo, step by step (see [Step attacks](#step-attacks)) |
-| `agentsec-harness calibrate RUN_DIR --rate 0.05 0.10` | Guard thresholds for target false-intervention rates, from a watch-only run of a benchmark's calibration half; writes `calibration.json` (see [Matched-rate comparison](#matched-rate-comparison)) |
+| `agentsec-harness calibrate RUN_DIR --rate 0.05 0.10` | Guard thresholds for target false-intervention rates, from a watch-only run of a benchmark's calibration half; `--rate` takes one or more target rates; writes `calibration.json` (see [Matched-rate comparison](#matched-rate-comparison)) |
 | `agentsec-harness compare RUN_A RUN_B` | Metric differences between two run directories, with paired permutation p-values |
 | `agentsec-harness view ROOT [--out FILE] [--open]` | Write one self-contained HTML file: results table, runs, every trace |
 | `agentsec-harness data fetch [BENCHMARK...]` | Download and hash-check step-benchmark data (all of it by default) |
