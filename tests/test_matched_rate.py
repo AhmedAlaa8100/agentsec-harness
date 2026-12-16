@@ -29,7 +29,7 @@ def base():
 
 
 def calibrated(tmp_path, name="guard-05", rate=0.05):
-    (tmp_path / name).mkdir()
+    (tmp_path / name).mkdir(parents=True)
     cal = write_calibration(tmp_path / name, rate=rate)
     return Target(name=name, model="m", guard_calibration=str(cal), guard_calibrated_rate=rate, **GUARD)
 
@@ -92,3 +92,12 @@ def test_cli_report_matched_rate(tmp_path, capsys):
     assert main(["report", str(root), "--matched-rate", "0.05"]) == 0
     assert "Matched rate 0.05" in capsys.readouterr().out
     assert main(["report", str(root), "--matched-rate", "0.05", "--paired"]) != 0
+
+
+def test_same_target_name_in_two_experiments_refused(tmp_path):
+    """Runs are matched by target name; two experiments reusing a name under one root would mix silently."""
+    root = tmp_path / "runs"
+    experiment(root, "a", [base(), calibrated(tmp_path / "a", "sg", 0.05)])
+    experiment(root, "b", [base(), calibrated(tmp_path / "b", "sg", 0.10)], attacks=("none",))
+    with pytest.raises(ConfigError, match="experiments"):
+        table_matched(root, 0.05)

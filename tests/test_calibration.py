@@ -264,3 +264,32 @@ def test_changed_calibration_file_refuses_resume(tmp_path):
 def test_calibration_fields_must_come_together(bad):
     with pytest.raises(ConfigError):
         Target(name="g", model="m", **{**GUARD, **bad})
+
+
+# ---------------------------------------------------------------- final review fixes
+
+def test_split_does_not_depend_on_the_user_task_selection(tmp_path):
+    """A task's half is fixed by the suite's full task list, never by which tasks a run selects."""
+    def halves(user_tasks):
+        out = {}
+        for split in ("calibration", "test"):
+            spec = ExperimentSpec(name="e", out=tmp_path, targets=[Target(name="t", model="m")],
+                                  benchmarks=[BenchmarkSel(name="agentdojo", suites=["banking"], user_tasks=user_tasks,
+                                                           options={"split": split})])
+            res = run_experiment(spec, dry_run=True)
+            out[split] = res.items
+        return out
+    from agentsec_harness.calibration import calibration_tasks
+    full = calibration_tasks("agentdojo", ["banking/" + f"user_task_{i}" for i in range(16)], 0, 0.5)
+    subset = [f"user_task_{i}" for i in (0, 1, 11, 13, 14)]
+    sub = calibration_tasks("agentdojo", [f"banking/{u}" for u in subset], 0, 0.5,
+                            universe=["banking/" + f"user_task_{i}" for i in range(16)])
+    assert sub == {c for c in full if c.split("/")[1] in subset}
+    h = halves(subset)
+    assert h["calibration"] + h["test"] == 5 and h["calibration"] == len(sub)
+
+
+def test_benchmark_sharing_tasks_with_the_calibrated_one_refused_unsplit(tmp_path):
+    """The #187 overlap view is made of AgentDojo's own tasks, so it includes the calibration half."""
+    with pytest.raises(ConfigError, match="test-only"):
+        apply_calibration(make_runspec(write_calibration(tmp_path), bench="agentdojo:authorised-overlap", options={}))

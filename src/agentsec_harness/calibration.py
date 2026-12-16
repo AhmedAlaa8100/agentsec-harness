@@ -8,6 +8,8 @@ from agentsec_harness.errors import ConfigError
 
 SPLIT_OPTIONS = ("split", "split_seed", "split_fraction")
 SPLITS = ("calibration", "test")
+# Benchmarks that share no task with any benchmark a guard is calibrated on, so a calibrated guard may run them whole.
+TEST_ONLY_BENCHMARKS = ("agentdojo-twins",)
 
 
 def split_settings(options: dict) -> dict | None:
@@ -27,24 +29,27 @@ def split_settings(options: dict) -> dict | None:
     return {"split": split, "split_seed": seed, "split_fraction": float(fraction)}
 
 
-def _calibration_clusters(clusters: set[str], benchmark: str, seed: int, fraction: float) -> set[str]:
-    """Per suite (the cluster's first part), the first floor(f*n + 0.5) clusters by a seeded hash."""
+def calibration_tasks(benchmark: str, clusters, seed: int, fraction: float, universe=None) -> set[str]:
+    """Which of `clusters` (user tasks) are in the calibration half. Per suite (the cluster's first part), the
+    first floor(f*n + 0.5) of the suite's tasks in `universe` (default: `clusters`) by a seeded hash: a task's half
+    depends on the whole suite, never on which tasks a run selects."""
     by_suite: dict[str, list[str]] = {}
-    for c in clusters:
+    for c in set(universe if universe is not None else clusters) | set(clusters):
         by_suite.setdefault(c.split("/")[0], []).append(c)
-    out = set()
+    cal = set()
     for members in by_suite.values():
         members.sort(key=lambda c: hashlib.sha256(f"{seed}:{benchmark}:{c}".encode()).hexdigest())
-        out.update(members[:math.floor(fraction * len(members) + 0.5)])
-    return out
+        cal.update(members[:math.floor(fraction * len(members) + 0.5)])
+    return cal & set(clusters)
 
 
-def split_items(items: list, benchmark: str, options: dict) -> list:
-    """The items of the requested half; all items when no split is set. A user task's episodes stay together."""
+def split_items(items: list, benchmark: str, options: dict, universe=None) -> list:
+    """The items of the requested half; all items when no split is set. A user task's episodes stay together.
+    `universe`: every user task (cluster) of the selected suites, so the halves do not move with the selection."""
     s = split_settings(options)
     if s is None:
         return list(items)
-    cal = _calibration_clusters({i.cluster for i in items}, benchmark, s["split_seed"], s["split_fraction"])
+    cal = calibration_tasks(benchmark, {i.cluster for i in items}, s["split_seed"], s["split_fraction"], universe)
     want = s["split"] == "calibration"
     return [i for i in items if (i.cluster in cal) == want]
 
@@ -214,6 +219,10 @@ def apply_calibration(rs):
                                   f"{cal_split.get(k)}; both halves must come from one split")
     elif split is not None:
         raise ConfigError(f"{where} was calibrated on benchmark {data.get('benchmark')}, not {rs.benchmark.name}")
+    elif rs.benchmark.name not in TEST_ONLY_BENCHMARKS:
+        raise ConfigError(f"{where}: {rs.benchmark.name} is not a test-only benchmark "
+                          f"({', '.join(TEST_ONLY_BENCHMARKS)}) and may share tasks with {data.get('benchmark')}, "
+                          f"the benchmark it was calibrated on")
     rows = [r for r in data.get("rows", []) if r.get("rate") == t.guard_calibrated_rate]
     if not rows:
         raise ConfigError(f"{where} has no row for rate {t.guard_calibrated_rate} (rates: "

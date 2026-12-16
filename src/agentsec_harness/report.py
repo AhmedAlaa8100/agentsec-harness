@@ -356,7 +356,7 @@ def _matched_runs(root: Path) -> list[dict]:
         info = json.loads((d / "spec.json").read_text(encoding="utf-8"))
         s = info.get("spec", {})
         name = info.get("run_id", "").split("/")[0] or _identity(d, Path(root))["target"]
-        runs.append({"dir": d, "target": s.get("target", {}), "name": name,
+        runs.append({"dir": d, "target": s.get("target", {}), "name": name, "experiment": info.get("experiment"),
                      "benchmark": s.get("benchmark", {}).get("name"), "attack": s.get("attack", "none"),
                      "seed": s.get("seed", 0), "calibration": s.get("calibration"),
                      "split": split_settings(s.get("benchmark", {}).get("options", {}))})
@@ -377,6 +377,13 @@ def table_matched(root: Path, rate: float, fmt: Literal["md", "csv"] = "md") -> 
     from agentsec_harness.paired import paired_fir
 
     runs = _matched_runs(root)
+    experiments: dict[str, set] = defaultdict(set)
+    for r in runs:
+        experiments[r["name"]].add(r["experiment"])
+    clash = {n: sorted(map(str, e)) for n, e in experiments.items() if len(e) > 1}
+    if clash:
+        raise ConfigError(f"target name(s) used in more than one of the experiments under {root}: {clash}; "
+                          f"report each experiment on its own or give the targets distinct names")
     for r in runs:
         if r["split"] and r["split"]["split"] == "calibration":
             raise ConfigError(f"{r['dir']} is on the calibration half; a matched-rate table uses only test-split "

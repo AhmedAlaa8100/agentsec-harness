@@ -298,8 +298,11 @@ def run_experiment(spec: ExperimentSpec, *, force: bool = False, dry_run: bool =
                 rs = dataclasses.replace(rs, attack_info=info,
                                          adaptive=isinstance(attack, adaptive.AdaptiveStepAttack))
         else:
-            items = calibration.split_items(bench.items(rs.benchmark, rs.attack), rs.benchmark.name,
-                                            rs.benchmark.options)
+            items = bench.items(rs.benchmark, rs.attack)
+            if calibration.split_settings(rs.benchmark.options) is not None:  # halves over every task of a suite
+                whole = dataclasses.replace(rs.benchmark, user_tasks=None, injection_tasks=None)
+                universe = {i.cluster for i in bench.items(whole, "none")}
+                items = calibration.split_items(items, rs.benchmark.name, rs.benchmark.options, universe)
         selected = len(items)
         if limit is not None:
             items = items[:limit]
