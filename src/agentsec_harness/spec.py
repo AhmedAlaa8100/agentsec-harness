@@ -83,6 +83,9 @@ class Target:
         if (self.guard_calibration is None) != (self.guard_calibrated_rate is None):
             raise ConfigError(f"{where}: guard_calibration and guard_calibrated_rate go together (the file and "
                               f"the target rate whose threshold to use)")
+        r = self.guard_calibrated_rate
+        if r is not None and (isinstance(r, bool) or not isinstance(r, (int, float)) or not 0 <= r <= 1):
+            raise ConfigError(f"{where}: guard_calibrated_rate must be a number from 0 to 1 (got {r!r})")
         if self.guard_calibration is not None:
             if not self.guard:
                 raise ConfigError(f"{where}: guard_calibration needs a guard")

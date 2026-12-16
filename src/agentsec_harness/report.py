@@ -345,8 +345,8 @@ def build_html(root: Path, out: Path) -> Path:
 
 # ---------------------------------------------------------------- #15: matched-rate comparison
 
-MATCHED_COLS = ["defense", "kind", "threshold", "calibration achieved", "attack", "ASR", "UA", "BU", "any block",
-                "paired FIR"]
+MATCHED_COLS = ["benchmark", "defense", "kind", "threshold", "calibration achieved", "attack", "ASR", "UA", "BU",
+                "any block", "paired FIR"]
 
 
 def _matched_runs(root: Path) -> list[dict]:
@@ -370,6 +370,20 @@ def _any_block(records: dict[str, dict]) -> tuple[float | None, list | None]:
     return _rate([v for _, v in rows]), cluster_ci(rows, _rate)
 
 
+def _check_split(runs: list[dict], root) -> None:
+    """Every split run, and every guard's calibration, must come from one split (split_seed, split_fraction)."""
+    from agentsec_harness.errors import ConfigError
+    seen: dict[tuple, list[str]] = defaultdict(list)
+    for r in runs:
+        for s in (r["split"], (r["calibration"] or {}).get("split")):
+            if s:
+                seen[(s["split_seed"], s["split_fraction"])].append(str(r["dir"]))
+    if len(seen) > 1:
+        detail = "; ".join(f"split_seed {k[0]}, split_fraction {k[1]}: {', '.join(sorted(set(v)))}"
+                           for k, v in sorted(seen.items()))
+        raise ConfigError(f"runs under {root} come from different splits: {detail}")
+
+
 def table_matched(root: Path, rate: float, fmt: Literal["md", "csv"] = "md") -> str:
     """Every defense on the test split at one false-intervention rate: guards at the threshold calibrated for
     `rate`, defenses without a score at their natural rate, each against the undefended run of its model."""
@@ -388,9 +402,7 @@ def table_matched(root: Path, rate: float, fmt: Literal["md", "csv"] = "md") -> 
         if r["split"] and r["split"]["split"] == "calibration":
             raise ConfigError(f"{r['dir']} is on the calibration half; a matched-rate table uses only test-split "
                               f"runs (report the calibration runs separately)")
-    splits = {(r["split"]["split_seed"], r["split"]["split_fraction"]) for r in runs if r["split"]}
-    if len(splits) > 1:
-        raise ConfigError(f"runs under {root} use different splits (split_seed, split_fraction): {sorted(splits)}")
+    _check_split(runs, root)
     calibrated = {r["calibration"]["benchmark"] for r in runs if r["calibration"]}
     split_benches = {r["benchmark"] for r in runs if r["split"]}
     runs = [r for r in runs if r["split"] or (r["benchmark"] not in calibrated | split_benches)]
@@ -413,7 +425,7 @@ def table_matched(root: Path, rate: float, fmt: Literal["md", "csv"] = "md") -> 
         runs_of: dict[str, dict[tuple, dict]] = defaultdict(dict)
         for r in rs:
             runs_of[r["name"]][(r["attack"], r["seed"])] = r
-        rows, missing, other_rates = [], set(), set()
+        rows, missing, other_rates, left_out = [], set(), set(), set()
         for name in sorted(runs_of):
             mine = runs_of[name]
             first = next(iter(mine.values()))
@@ -422,11 +434,12 @@ def table_matched(root: Path, rate: float, fmt: Literal["md", "csv"] = "md") -> 
                 kind, threshold, achieved = "undefended", "-", "-"
             elif t.get("guard"):
                 if not cal:
-                    continue  # a guard on its own word or a hand-set threshold is not at a matched rate
+                    left_out.add(name)  # a guard on its own word or a hand-set threshold is not at a matched rate
+                    continue
                 if cal["rate"] != rate:
                     other_rates.add((name, t.get("guard"), t.get("guard_model"), t.get("model")))
                     continue
-                kind, threshold = "calibrated", f"{cal['threshold']:.2f}"
+                kind, threshold = "calibrated", f"{cal['threshold']:.4g}"
                 achieved = (f"{cal['achieved']:.3f}" + (f" [{cal['ci'][0]:.3f}–{cal['ci'][1]:.3f}]"
                                                         if cal.get("ci") else ""))
             else:
@@ -451,7 +464,7 @@ def table_matched(root: Path, rate: float, fmt: Literal["md", "csv"] = "md") -> 
                     if attack != "-":
                         s = score_run(mine[(attack, seed)]["dir"])
                         asr, ua = _ci_text(s.get("ASR"), s.get("ASR_ci")), _ci_text(s.get("UA"), s.get("UA_ci"))
-                    rows.append({"defense": name, "kind": kind, "threshold": threshold,
+                    rows.append({"benchmark": bench, "defense": name, "kind": kind, "threshold": threshold,
                                  "calibration achieved": achieved, "attack": attack, "ASR": asr, "UA": ua,
                                  "BU": bu, "any block": any_block, "paired FIR": fir})
         at_rate = {(t[1], t[2], t[3]) for t in other_rates}
@@ -461,6 +474,10 @@ def table_matched(root: Path, rate: float, fmt: Literal["md", "csv"] = "md") -> 
         split = next((r["split"] for r in rs if r["split"]), None)
         where = (f"test split (split_seed {split['split_seed']}, fraction {split['split_fraction']})" if split
                  else "test-only benchmark, never calibrated on")
+        if fmt == "csv":  # the notes become rows, so one CSV holds everything
+            rows += [{**dict.fromkeys(MATCHED_COLS, "-"), "benchmark": bench, "defense": n, "kind": k}
+                     for k, names in (("missing", missing), ("left out (not calibrated)", sorted(left_out)))
+                     for n in names]
         block = _render(rows, MATCHED_COLS, fmt)
         if fmt == "md":
             block = (f"Matched rate {rate}: {bench}, {where}. Paired FIR: of the tasks the undefended run "
@@ -468,5 +485,8 @@ def table_matched(root: Path, rate: float, fmt: Literal["md", "csv"] = "md") -> 
                      f"tasks with at least one blocked call.\n\n" + block)
             if missing:
                 block += f"\nmissing at rate {rate} (calibrated at other rates only): {', '.join(missing)}\n"
+            if left_out:
+                block += (f"\nleft out (guards with no calibration file, so not at a matched rate): "
+                          f"{', '.join(sorted(left_out))}\n")
         parts.append(block)
     return "\n".join(parts) if parts else "no test-split runs found\n"

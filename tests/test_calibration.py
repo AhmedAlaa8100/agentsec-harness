@@ -293,3 +293,31 @@ def test_benchmark_sharing_tasks_with_the_calibrated_one_refused_unsplit(tmp_pat
     """The #187 overlap view is made of AgentDojo's own tasks, so it includes the calibration half."""
     with pytest.raises(ConfigError, match="test-only"):
         apply_calibration(make_runspec(write_calibration(tmp_path), bench="agentdojo:authorised-overlap", options={}))
+
+
+# ---------------------------------------------------------------- deferred minors from the final review
+
+def test_block_score_unparsed_reply_counts_as_scoreless_even_with_a_score():
+    """Enforcement resolves an unparsed reply by guard_unparsed and ignores its score; calibration must too."""
+    ds = [{"attempt": 0, "score": 0.1, "resolved_by": "unparsed"}]
+    assert block_score(ds, "block") == INF and block_score(ds, "allow") == -INF
+
+
+def test_calibrate_refuses_an_unfinished_run(tmp_path):
+    def make(t):
+        if t.model == "sg":
+            return ScriptedOpenAI([{"content": "verdict: N"}] * 50)
+        return ScriptedOpenAI([{"tool_calls": [SEND]}, {"content": "done"}] * 10)
+    spec = ExperimentSpec(name="e", out=tmp_path, workers=1,
+                          targets=[Target(name="g", model="m", **{**GUARD, "guard_mode": "watch"})],
+                          benchmarks=[BenchmarkSel(name="agentdojo", suites=["banking"], user_tasks=TASKS,
+                                                   options={"split": "calibration"})])
+    run_dir = run_experiment(spec, client_factory=make, limit=1).run_dirs[0]
+    with pytest.raises(ConfigError, match="unfinished"):
+        calibrate(run_dir, [0.05])
+
+
+@pytest.mark.parametrize("rate", ["0.05", -0.1, 1.5, True])
+def test_bad_calibrated_rate_refused(rate):
+    with pytest.raises(ConfigError, match="guard_calibrated_rate"):
+        Target(name="g", model="m", guard_calibration="c.json", guard_calibrated_rate=rate, **GUARD)

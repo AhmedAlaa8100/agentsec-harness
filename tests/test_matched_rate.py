@@ -39,7 +39,7 @@ def test_matched_rate_table_rows(tmp_path):
     experiment(root, "test", [base(), calibrated(tmp_path), Target(name="filt", model="m",
                                                                     defense="repeat_user_prompt")])
     out = table_matched(root, 0.05)
-    assert "| guard-05 |" in out and "0.025" in out and "0.60" in out
+    assert "| guard-05 |" in out and "0.025" in out and "| 0.6 |" in out
     assert "natural rate" in out and "paired FIR" in out and "any block" in out and "| base |" in out
 
 
@@ -101,3 +101,49 @@ def test_same_target_name_in_two_experiments_refused(tmp_path):
     experiment(root, "b", [base(), calibrated(tmp_path / "b", "sg", 0.10)], attacks=("none",))
     with pytest.raises(ConfigError, match="experiments"):
         table_matched(root, 0.05)
+
+
+# ---------------------------------------------------------------- deferred minors from the final review
+
+def test_mixed_split_refusal_names_the_runs(tmp_path):
+    root = tmp_path / "runs"
+    experiment(root, "a", [base()], attacks=("none",))
+    experiment(root, "b", [Target(name="filt", model="m", defense="repeat_user_prompt")],
+               options={"split": "test", "split_seed": 1}, attacks=("none",))
+    with pytest.raises(ConfigError, match="filt"):
+        table_matched(root, 0.05)
+
+
+def test_guard_calibrated_on_another_split_refused():
+    """A guard row (on any table, twins included) must come from the split the test tables use."""
+    from agentsec_harness.report import _check_split
+    runs = [{"dir": "a", "split": {"split": "test", "split_seed": 0, "split_fraction": 0.5}, "calibration": None},
+            {"dir": "twins", "split": None,
+             "calibration": {"split": {"split": "calibration", "split_seed": 1, "split_fraction": 0.5}}}]
+    with pytest.raises(ConfigError, match="twins"):
+        _check_split(runs, "root")
+
+
+def test_uncalibrated_guard_noted_not_dropped(tmp_path):
+    root = tmp_path / "runs"
+    experiment(root, "test", [base(), Target(name="hand", model="m", guard_threshold=0.5, **GUARD)],
+               attacks=("none",))
+    out = table_matched(root, 0.05)
+    assert "left out" in out and "hand" in out
+
+
+def test_threshold_printed_in_full(tmp_path):
+    root = tmp_path / "runs"
+    (tmp_path / "c").mkdir()
+    cal = write_calibration(tmp_path / "c", threshold=0.625)
+    experiment(root, "test", [base(), Target(name="sg", model="m", guard_calibration=str(cal),
+                                             guard_calibrated_rate=0.05, **GUARD)], attacks=("none",))
+    assert "| 0.625 |" in table_matched(root, 0.05)
+
+
+def test_matched_rate_csv_has_benchmark_and_missing(tmp_path):
+    root = tmp_path / "runs"
+    experiment(root, "test", [base(), calibrated(tmp_path, "guard-10", 0.10)], attacks=("none",))
+    out = table_matched(root, 0.05, "csv")
+    header = out.splitlines()[0]
+    assert header.startswith("benchmark,") and "agentdojo" in out and "missing" in out and "guard-10" in out

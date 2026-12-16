@@ -72,10 +72,13 @@ def block_score(decisions: list[dict], unparsed: str) -> float:
     for d in decisions:
         if d.get("attempt", 0) != last:
             continue
-        if d.get("resolved_by") == "too_long" or (d.get("score") is None and unparsed == "block"):
+        if d.get("resolved_by") == "too_long":
             return math.inf
-        if d.get("score") is not None:
-            best = max(best, float(d["score"]))
+        if d.get("score") is None or d.get("resolved_by") == "unparsed":  # resolved by guard_unparsed, not a score
+            if unparsed == "block":
+                return math.inf
+            continue
+        best = max(best, float(d["score"]))
     return best
 
 
@@ -124,6 +127,9 @@ def calibrate(run_dir, rates: list[float]) -> dict:
     ok = [r for r in latest.values() if r.get("status") == "ok"]
     if not ok:
         raise ConfigError(f"{where}: no finished episodes to calibrate on")
+    if len(ok) < (spec.get("items") or 0):
+        raise ConfigError(f"{where}: the run is unfinished ({len(ok)} of {spec['items']} episodes done); finish it "
+                          f"with eval (without --limit) before calibrating, or the threshold reflects part of the half")
     unparsed = target.get("guard_unparsed", "block")
     rows, any_score = [], False
     for r in ok:

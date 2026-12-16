@@ -399,7 +399,8 @@ Until the first call a threshold would block, a guarded episode is the watched o
 **3. Calibrate.** `agentsec-harness calibrate RUN_DIR --rate 0.05 0.10` (the `calibrate` command) picks, per rate,
 the lowest threshold whose any-block rate on the calibration tasks is at most that rate (a midpoint between two
 neighbouring scores), with the rate achieved and its CI, and writes `calibration.json` in the run directory. It
-refuses runs that are not watch-only, attacked, or not on the calibration half, and guards that gave no scores. With
+refuses runs that are not watch-only, attacked, unfinished (or cut by `--limit`), or not on the calibration half, and
+guards that gave no scores. With
 about 48 tasks in a half the achieved rate moves in steps of about 2%; a rate no threshold reaches is reported as
 unreachable. A reply with no score counts as a block when `guard_unparsed = "block"`, as it would when enforcing.
 
@@ -415,7 +416,8 @@ calibration), and each defense without a score at its natural rate. Columns: ASR
 block**, and **paired FIR**: of the harmless tasks the undefended run completes, the share the defense fails
 (broken/completed), so the model's own failures are not counted against the defense. It refuses calibration-half
 runs, runs on different splits, and more than one undefended baseline per model. A guard calibrated only at other
-rates is listed as missing.
+rates is listed as missing, and a guard with no calibration file as left out. `--format csv` gives one
+row per line with a benchmark column, the missing and left-out guards included.
 
 ## Metrics
 
