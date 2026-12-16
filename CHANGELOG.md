@@ -7,6 +7,8 @@ All notable changes to agentsec-harness are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-16
+
 - Matched-rate comparison (#15). Episodic benchmarks take `split = "calibration" | "test"` (with `split_seed` and
   `split_fraction`), a fixed split by user task. A guard can run watch-only (`guard_mode = "watch"`: every call
   judged and recorded, none blocked) or block on a score threshold (`guard_threshold`). New command `calibrate`
