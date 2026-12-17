@@ -89,7 +89,7 @@ jobs:
           name: release-dist
           path: dist
       - run: rm -f dist/*.tar.gz  # the image installs the tested wheel
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
